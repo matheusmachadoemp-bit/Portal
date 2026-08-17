@@ -267,6 +267,7 @@ model Empresa {
   driveFolderUrl             String?
   taxaIfoodPadrao            Float     @default(30)
   metaCmvPercent             Float     @default(30)
+  metaDivergenciaContagemPercent Float  @default(3)
   saiposApiToken             String?
   saiposLojaId               String?
   saiposSyncEnabled          Boolean   @default(false)
@@ -279,6 +280,12 @@ model Empresa {
   metaAdsLastSyncAt          DateTime?
   metaAdsInstagramAccountId  String?
   metaAdsInstagramUsername   String?
+  cardapioWebEstablishmentId String?
+  cardapioWebSecret          String?
+  cardapioWebSyncEnabled     Boolean   @default(false)
+  cardapioWebLastSyncAt      DateTime?
+  cardapioWebLastTestAt      DateTime?
+  cardapioWebLastTestResult  String?
   /// Credenciais OAuth2 (client_credentials) da API de Parceiro do iFood — ver
   /// `src/lib/ifood-client.ts`. Diferente da Saipos/Meta Ads (um único token
   /// colado pelo usuário), o iFood exige um par clientId/clientSecret: o
