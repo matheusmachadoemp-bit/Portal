@@ -17,11 +17,13 @@ function sleep(ms: number) {
 
 export type SaiposSaleRecord = {
   id_sale: number;
+  sale_number?: number;
   shift_date: string;
   created_at: string;
   total_amount?: number;
   canceled?: string | boolean | number;
   table_order?: unknown;
+  customer?: { name?: string | null } | null;
   delivery?: { delivery_by?: string | null; district?: string | null } | null;
   partner_sale?: { desc_partner_sale?: string | null } | null;
   payments?: { payment_amount: number; desc_store_payment_type?: string | null }[];

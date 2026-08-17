@@ -106,6 +106,9 @@ export function toSaiposSaleData(empresaId: string, record: SaiposSaleRecord) {
   return {
     empresaId,
     saiposId: String(record.id_sale),
+    saleNumber: typeof record.sale_number === "number" ? record.sale_number : null,
+    customerName: record.customer?.name || null,
+    district: record.delivery?.district || null,
     shiftDate,
     // created_at é só informativo (hora exata da venda); se vier num formato
     // inválido, cai para o shiftDate (já validado acima) em vez de gravar
