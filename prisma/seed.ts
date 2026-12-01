@@ -186,6 +186,13 @@ const CATEGORIES = [
       { key: "burgers", name: "Burgers", icon: "Beef", empresaKey: "nord-pizza" },
       { key: "bebidas", name: "Bebidas", icon: "CupSoda" },
       { key: "drinks", name: "Drinks", icon: "Martini" },
+      // "Receitas" — semi-preparado reutilizável (ex.: Molho de Tomate, Arroz para Sushi) usado
+      // como componente dentro da ficha técnica de QUALQUER outro produto (ver ProductCategory.
+      // RECEITA em prisma/schema.prisma). Sem `empresaKey` (compartilhada entre as duas lojas,
+      // igual Combos/Bebidas/Drinks). Em banco já populado (produção), esta linha é criada por
+      // prisma/migrations/20261201120000_ficha_tecnica_receitas_componente (migrate deploy nunca
+      // roda este seed de novo) — mantida aqui só para banco novo do zero.
+      { key: "receitas", name: "Receitas", icon: "ChefHat" },
       { key: "insumos", name: "Insumos", icon: "Boxes" },
       // As 6 subcategorias de tipo-de-prato da Zarki Sushi que existiam aqui (Entradas, Sashimis,
       // Sushis, Temakis, Uramakis, Hot Rolls) foram substituídas pelas 3 de modalidade de venda

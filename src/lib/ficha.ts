@@ -3,8 +3,27 @@
 // continuar funcionando sem mudar o import. Ver o comentário na definição (em `@/lib/estoque`)
 // para a fórmula certa e o histórico do bug: custo da Ficha Técnica deflacionado por dividir
 // `precoAtual` por `quantidadeEmbalagem` à toa (achado de produção, loja Zarki Sushi, 02/10/2026).
+import type { Prisma } from "@prisma/client";
 import { ingredientCostPerUnit } from "@/lib/estoque";
 export { ingredientCostPerUnit };
+
+/**
+ * `include` do Prisma para resolver o custo de QUALQUER linha de `ProductIngredient` — seja ela
+ * um Insumo (`ingredient`) ou uma Receita (`componentProduct`, com a PRÓPRIA ficha técnica da
+ * Receita já carregada via `ingredients.ingredient`, para `productTotalCost`/`productIngredientCost`
+ * conseguirem ratear o custo sem nenhuma query extra). Uma Receita nunca contém outra Receita
+ * (regra validada na API, ver `ProductIngredient.componentProductId` no schema), então este
+ * `include` nunca precisa ir mais de 1 nível de profundidade em `componentProduct`.
+ *
+ * Reaproveite esta constante em QUALQUER lugar que busque `Product.ingredients` para calcular
+ * custo (ficha técnica, CMV, faturamento) — usar `{ ingredient: true }` sozinho (sem
+ * `componentProduct`) ainda COMPILA (o campo é opcional em `ProductIngredientForCalc`), mas
+ * SUBESTIMA o custo de qualquer produto que use uma Receita como componente, sem nenhum aviso.
+ */
+export const PRODUCT_INGREDIENT_INCLUDE = {
+  ingredient: true,
+  componentProduct: { include: { ingredients: { include: { ingredient: true } } } },
+} satisfies Prisma.ProductIngredientInclude;
 
 export const PRODUCT_CATEGORY_LABEL: Record<string, string> = {
   PIZZA_SALGADA: "Pizzas Salgadas",
@@ -38,6 +57,9 @@ export const PRODUCT_CATEGORY_LABEL: Record<string, string> = {
   DELIVERY: "Delivery",
   LA_CARTE: "À La Carte",
   RODIZIO: "Rodízio",
+  // Receita (semi-preparado reutilizável como componente de outras fichas técnicas — ver enum
+  // ProductCategory.RECEITA em prisma/schema.prisma). Compartilhada entre as duas lojas.
+  RECEITA: "Receitas",
 };
 
 /**
@@ -82,6 +104,11 @@ export const FICHA_TECNICA_SUB_MAP: Record<string, FichaTecnicaSubInfo> = {
   delivery: { category: "DELIVERY", label: "Delivery", empresaKey: "zarki-sushi" },
   "la-carte": { category: "LA_CARTE", label: "À La Carte", empresaKey: "zarki-sushi" },
   rodizio: { category: "RODIZIO", label: "Rodízio", empresaKey: "zarki-sushi" },
+  // Receitas (semi-preparados reutilizáveis como componente de outras fichas técnicas, ex.: Molho
+  // de Tomate, Arroz para Sushi) — pedido do Matheus. Sem `empresaKey` (compartilhada entre as
+  // duas lojas, igual Combos/Bebidas/Drinks): molho e arroz servem tanto a Nord Pizza quanto a
+  // Zarki Sushi. Mantenha em sincronia com a subcategoria "receitas" em prisma/seed.ts.
+  receitas: { category: "RECEITA", label: "Receitas" },
 };
 
 const FICHA_TECNICA_DEFAULT_SUB = "pizzas-salgadas";
@@ -108,20 +135,65 @@ export type IngredientForCalc = {
   quantidadeEmbalagem: number;
 };
 
+/**
+ * Forma mínima de um `Product` de categoria RECEITA para ratear o custo dela em "custo por
+ * unidade produzida" (ver `receitaCostPerUnit` abaixo). `ingredients` aqui SEMPRE referencia só
+ * `Ingredient` (nunca outra Receita — regra validada nas rotas de API, ver comentário em
+ * `ProductIngredient.componentProductId` no schema), então não precisa aceitar `componentProduct`
+ * de novo neste nível.
+ */
+export type ComponentProductForCalc = {
+  /** Quantidade TOTAL que a receita rende (`Product.pesoFinal` reaproveitado) — divisor do rateio. */
+  pesoFinal: number | null;
+  ingredients: { quantidadeUsada: number; percentualPerda: number; ingredient: IngredientForCalc | null }[];
+};
+
 export type ProductIngredientForCalc = {
   quantidadeUsada: number;
   percentualPerda: number;
-  ingredient: IngredientForCalc;
+  /** `null` quando esta linha referencia uma Receita em vez de um Insumo (ver `componentProduct`
+   * abaixo) — exatamente um dos dois vem preenchido, nunca os dois, nunca nenhum (XOR validado na
+   * API, não no banco). */
+  ingredient: IngredientForCalc | null;
+  /** Receita referenciada por esta linha (via `ProductIngredient.componentProductId`) — `null`/
+   * `undefined` quando a linha referencia um Insumo. Precisa vir com `ingredients` (da própria
+   * Receita) já incluído pela query do Prisma (`include` recursivo), senão o custo desta linha
+   * sai como 0 em vez do custo rateado de verdade — ver chamadores de `productTotalCost` em
+   * src/lib/cmv-server.ts, src/lib/faturamento-analytics.ts e nas páginas de CMV/Ficha Técnica. */
+  componentProduct?: ComponentProductForCalc | null;
 };
 
-export function productIngredientCost(pi: ProductIngredientForCalc): number {
-  const costPerUnit = ingredientCostPerUnit(pi.ingredient);
-  const perdaFactor = 1 + (pi.percentualPerda || 0) / 100;
-  return costPerUnit * pi.quantidadeUsada * perdaFactor;
+/**
+ * Custo por 1 unidade de rendimento de uma Receita (ex.: R$44,50 de ingredientes ÷ 5kg de
+ * rendimento = R$8,90/kg) — usado para ratear o custo da Receita dentro de QUALQUER outra ficha
+ * técnica que a referencia via `componentProductId`. Sem `pesoFinal` cadastrado (rendimento ainda
+ * não preenchido), devolve 0 em vez de dividir por zero/null — mesmo critério defensivo de
+ * `cmvPercent`/`precoVendaSugerido` abaixo pra "sem base pra calcular ainda".
+ */
+export function receitaCostPerUnit(product: ComponentProductForCalc, depth = 0): number {
+  if (!product.pesoFinal) return 0;
+  return productTotalCost(product.ingredients, depth) / product.pesoFinal;
 }
 
-export function productTotalCost(ingredients: ProductIngredientForCalc[]): number {
-  return ingredients.reduce((acc, pi) => acc + productIngredientCost(pi), 0);
+export function productIngredientCost(pi: ProductIngredientForCalc, depth = 0): number {
+  const perdaFactor = 1 + (pi.percentualPerda || 0) / 100;
+  if (pi.ingredient) {
+    return ingredientCostPerUnit(pi.ingredient) * pi.quantidadeUsada * perdaFactor;
+  }
+  // Guard-rail defensivo (não deveria nunca disparar — ver comentário da regra "Receita nunca
+  // contém outra Receita" em ProductIngredient.componentProductId no schema, que já garante, por
+  // construção, no máximo 1 nível de recursão aqui): se por algum motivo uma Receita vier com uma
+  // linha apontando pra outra Receita, pára a recursão em vez de potencialmente nunca terminar.
+  if (pi.componentProduct && depth < 1) {
+    return receitaCostPerUnit(pi.componentProduct, depth + 1) * pi.quantidadeUsada * perdaFactor;
+  }
+  // Nem `ingredient` nem `componentProduct` preenchido (violação do XOR) — nunca deveria
+  // acontecer, já que POST/PATCH de /api/ficha-tecnica/produtos validam isso antes de gravar.
+  return 0;
+}
+
+export function productTotalCost(ingredients: ProductIngredientForCalc[], depth = 0): number {
+  return ingredients.reduce((acc, pi) => acc + productIngredientCost(pi, depth), 0);
 }
 
 export function cmvPercent(totalCost: number, precoVenda: number): number {

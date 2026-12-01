@@ -9,7 +9,12 @@ import { isProductCategory } from "@/lib/ficha-code-core";
 import { cleanProductName, normalizeProductName } from "@/lib/ficha-nome";
 import { DuplicateProductNameError, withUniqueProductName } from "@/lib/ficha-nome-server";
 import { autoLinkResaleIngredient } from "@/lib/ficha-autolink";
+import { validateProductIngredientLines } from "@/lib/ficha-ingrediente-linhas";
+import { PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 import { capitalizeFirstLetter, sortByName } from "@/lib/text";
+
+/** Ver comentário completo em `PRODUCT_INGREDIENT_INCLUDE`, @/lib/ficha.ts. */
+const PRODUTO_INCLUDE = { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE, orderBy: { order: "asc" as const } } };
 
 // Checagem de cargo (MANAGER_ROLES) — sem ela, qualquer COLABORADOR com o Perfil de Permissão
 // padrão "Funcionário" (ficha-tecnica:canView=true de fábrica) conseguia ver o custo/fornecedor
@@ -58,7 +63,7 @@ export async function GET(req: Request) {
     // maiúscula/minúscula, aplica a TODAS as categorias, inclusive Combos) acontece em
     // `sortByName` abaixo, depois da query. Ver src/lib/text.ts.
     orderBy: { name: "asc" },
-    include: { ingredients: { include: { ingredient: true }, orderBy: { order: "asc" } } },
+    include: PRODUTO_INCLUDE,
   });
 
   return NextResponse.json({ products: sortByName(products) });
@@ -112,6 +117,33 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Selecione uma categoria válida para o produto." }, { status: 400 });
   }
   const category: string = body.category;
+
+  // Linhas que referenciam uma Receita (`componentProductId`) em vez de um Insumo — ver
+  // src/lib/ficha-ingrediente-linhas.ts para o XOR, a checagem de empresa/categoria e a regra
+  // "Receita nunca contém outra Receita".
+  const lineValidationError = await validateProductIngredientLines(prisma, {
+    empresaId: empresa.id,
+    productCategory: category,
+    lines: body.ingredients || [],
+  });
+  if (lineValidationError) {
+    return NextResponse.json({ error: lineValidationError }, { status: 400 });
+  }
+
+  // Rendimento da Receita: `pesoFinal` (quantidade) e `unidadeRendimento` (unidade, ex. "kg") são
+  // obrigatórios pra categoria RECEITA — sem os dois não há como ratear o custo dela quando usada
+  // como componente de outro produto (ver `receitaCostPerUnit` em src/lib/ficha.ts). Para as demais
+  // categorias, `unidadeRendimento` não se aplica (sempre null, e `pesoFinal` continua opcional e
+  // meramente informativo, como já era).
+  if (category === "RECEITA") {
+    if (!body.pesoFinal || !Number(body.pesoFinal)) {
+      return NextResponse.json({ error: "Informe o rendimento total da receita (ex.: 5)." }, { status: 400 });
+    }
+    if (!body.unidadeRendimento || !String(body.unidadeRendimento).trim()) {
+      return NextResponse.json({ error: "Informe a unidade do rendimento da receita (ex.: kg, L, un)." }, { status: 400 });
+    }
+  }
+
   let product;
   try {
     // `withUniqueProductName` recusa nome igual ao de outro produto desta loja e categoria (409) e, por
@@ -130,6 +162,7 @@ export async function POST(req: Request) {
             rendimento: body.rendimento || null,
             tamanho: body.tamanho || null,
             pesoFinal: body.pesoFinal ? Number(body.pesoFinal) : null,
+            unidadeRendimento: category === "RECEITA" ? String(body.unidadeRendimento).trim() : null,
             precoVenda: Number(body.precoVenda) || 0,
             modoPreparo: body.modoPreparo || null,
             tempoPreparo: body.tempoPreparo ? Number(body.tempoPreparo) : null,
@@ -138,8 +171,17 @@ export async function POST(req: Request) {
             createdById: session.user.id,
             ingredients: {
               create: (body.ingredients || []).map(
-                (i: { ingredientId: string; quantidadeUsada: string; percentualPerda: string }, idx: number) => ({
-                  ingredientId: i.ingredientId,
+                (
+                  i: {
+                    ingredientId?: string | null;
+                    componentProductId?: string | null;
+                    quantidadeUsada: string;
+                    percentualPerda: string;
+                  },
+                  idx: number
+                ) => ({
+                  ingredientId: i.ingredientId || null,
+                  componentProductId: i.componentProductId || null,
                   quantidadeUsada: Number(i.quantidadeUsada) || 0,
                   percentualPerda: Number(i.percentualPerda) || 0,
                   order: idx,
@@ -147,7 +189,7 @@ export async function POST(req: Request) {
               ),
             },
           },
-          include: { ingredients: { include: { ingredient: true }, orderBy: { order: "asc" } } },
+          include: PRODUTO_INCLUDE,
         });
 
         // Produto de revenda simples (ex.: lata de refrigerante): se foi criado sem nenhum
@@ -161,7 +203,7 @@ export async function POST(req: Request) {
           });
           const ingredients = await tx.productIngredient.findMany({
             where: { productId: created.id },
-            include: { ingredient: true },
+            include: PRODUCT_INGREDIENT_INCLUDE,
             orderBy: { order: "asc" },
           });
           return { ...created, ingredients };

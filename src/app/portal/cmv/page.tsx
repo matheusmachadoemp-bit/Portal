@@ -4,7 +4,7 @@ import { Section, Badge } from "@/components/ui/stat-card";
 import { SortableStatCards } from "@/components/ui/sortable-stat-cards";
 import { formatCurrency, formatPercent } from "@/lib/calc";
 import { empresaIdsForContext, getActiveEmpresaContext } from "@/lib/empresa";
-import { cmvPercent, productTotalCost, PRODUCT_CATEGORY_LABEL } from "@/lib/ficha";
+import { cmvPercent, productTotalCost, PRODUCT_CATEGORY_LABEL, PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 import { cmvRealValor, cmvTeoricoPercentCatalogo, cmvTeoricoPercentPonderado, valorComprasNoPeriodo, snapshotsEstoqueEmDatas, valorEstoqueDeSnapshot } from "@/lib/cmv";
 import { quantidadeVendidaPorProdutoNoPeriodo } from "@/lib/cmv-server";
 import { CmvCharts } from "./charts";
@@ -56,7 +56,7 @@ export default async function CmvPage() {
   const [products, ingredients, snapshots, movements, salesEntries, quantidadeVendida, contagensAprovadas] = await Promise.all([
     prisma.product.findMany({
       where: { empresaId: { in: empresaIds } },
-      include: { ingredients: { include: { ingredient: true } } },
+      include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE } },
     }),
     prisma.ingredient.findMany({ where: { empresaId: { in: empresaIds } } }),
     // Valor do estoque em cada instante (hoje, início do período e cada dia

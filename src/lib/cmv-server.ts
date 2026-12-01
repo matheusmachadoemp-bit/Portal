@@ -7,7 +7,7 @@ import {
   cmvTeoricoPercentCatalogo,
   cmvTeoricoPercentPonderado,
 } from "@/lib/cmv";
-import { productTotalCost, cmvPercent, PRODUCT_CATEGORY_LABEL } from "@/lib/ficha";
+import { productTotalCost, cmvPercent, PRODUCT_CATEGORY_LABEL, PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 
 /**
  * Quantidade vendida de cada produto no período, somando venda direta (`SaleItem`, vinculada a
@@ -88,7 +88,7 @@ export async function computeCmvReal(empresaIds: string[], from: Date, to: Date)
 
 export async function computeCmvTeorico(empresaIds: string[], from: Date, to: Date, metaCmvPercent: number) {
   const [products, salesEntries, quantidadeVendida] = await Promise.all([
-    prisma.product.findMany({ where: { empresaId: { in: empresaIds } }, include: { ingredients: { include: { ingredient: true } } } }),
+    prisma.product.findMany({ where: { empresaId: { in: empresaIds } }, include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE } } }),
     prisma.salesEntry.findMany({ where: { empresaId: { in: empresaIds }, date: { gte: from, lte: to } } }),
     quantidadeVendidaPorProdutoNoPeriodo(empresaIds, from, to),
   ]);
