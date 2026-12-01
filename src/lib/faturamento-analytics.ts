@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { resolvePeriod, resolveSameWeekdayComparison, type PeriodKey } from "@/lib/periods";
 import { SALE_CHANNEL_LABEL } from "@/lib/vendas-analytics";
-import { productTotalCost } from "@/lib/ficha";
+import { productTotalCost, PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 import { spStartOfDay, spEndOfDay, spHours, spMinutes } from "@/lib/checklist";
 import type { SaleChannel, SalePlatform } from "@prisma/client";
 
@@ -147,7 +147,7 @@ export async function computeItensVendidosRows(empresaIds: string[], from: Date,
     }),
     prisma.product.findMany({
       where: { empresaId: { in: empresaIds } },
-      include: { ingredients: { include: { ingredient: true } } },
+      include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE } },
     }),
   ]);
 

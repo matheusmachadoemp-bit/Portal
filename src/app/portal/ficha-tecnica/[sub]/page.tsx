@@ -6,7 +6,14 @@ import { ProdutosClient } from "./produtos-client";
 import { InsumosClient } from "./insumos-client";
 import { QualidadePanel } from "./qualidade-panel";
 import { empresaIdsForContext, getActiveEmpresaContext } from "@/lib/empresa";
-import { productTotalCost, cmvPercent, FICHA_TECNICA_SUB_MAP, defaultFichaTecnicaSub } from "@/lib/ficha";
+import {
+  productTotalCost,
+  receitaCostPerUnit,
+  cmvPercent,
+  FICHA_TECNICA_SUB_MAP,
+  defaultFichaTecnicaSub,
+  PRODUCT_INGREDIENT_INCLUDE,
+} from "@/lib/ficha";
 import { formatPercent } from "@/lib/calc";
 import { auth } from "@/auth";
 import { hasModulePermission } from "@/lib/authz";
@@ -109,7 +116,7 @@ export default async function FichaTecnicaSubPage({ params }: { params: Promise<
     prisma.product.findMany({
       where: { empresaId: { in: empresaIds }, category: info.category as never },
       orderBy: { name: "asc" },
-      include: { ingredients: { include: { ingredient: true }, orderBy: { order: "asc" } } },
+      include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE, orderBy: { order: "asc" } } },
     }),
     prisma.ingredient.findMany({ where: { empresaId: { in: empresaIds } }, orderBy: { name: "asc" } }),
     ctx?.mode === "single"
@@ -156,16 +163,47 @@ export default async function FichaTecnicaSubPage({ params }: { params: Promise<
     ...p,
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
+    // Cada linha agora referencia OU um Insumo (`ingredient`) OU uma Receita (`componentProduct`)
+    // — nunca os dois, nunca nenhum (XOR validado na API, ver src/lib/ficha-ingrediente-linhas.ts).
+    // `kind` poupa quem renderiza a linha de ter que adivinhar isso olhando qual campo está
+    // preenchido. `componentProduct.custoPorUnidade` já vem calculado (via `receitaCostPerUnit`,
+    // @/lib/ficha) para quem for construir a tela de seleção de Receita não precisar reimplementar
+    // a lógica de rateio de custo.
     ingredients: p.ingredients.map((pi) => ({
       ...pi,
-      ingredient: {
-        ...pi.ingredient,
-        lastPurchaseDate: pi.ingredient.lastPurchaseDate
-          ? pi.ingredient.lastPurchaseDate.toISOString()
-          : null,
-        createdAt: pi.ingredient.createdAt.toISOString(),
-        updatedAt: pi.ingredient.updatedAt.toISOString(),
-      },
+      kind: (pi.ingredientId ? "INSUMO" : "RECEITA") as "INSUMO" | "RECEITA",
+      ingredient: pi.ingredient
+        ? {
+            ...pi.ingredient,
+            lastPurchaseDate: pi.ingredient.lastPurchaseDate
+              ? pi.ingredient.lastPurchaseDate.toISOString()
+              : null,
+            createdAt: pi.ingredient.createdAt.toISOString(),
+            updatedAt: pi.ingredient.updatedAt.toISOString(),
+          }
+        : null,
+      componentProduct: pi.componentProduct
+        ? {
+            id: pi.componentProduct.id,
+            name: pi.componentProduct.name,
+            pesoFinal: pi.componentProduct.pesoFinal,
+            unidadeRendimento: pi.componentProduct.unidadeRendimento,
+            custoPorUnidade: receitaCostPerUnit(pi.componentProduct),
+            // `ingredients` (mínimo necessário, não o objeto Prisma inteiro) continua aqui —
+            // mesmo formato de `ComponentProductForCalc` (@/lib/ficha) — pra quem receber este
+            // produto continuar podendo chamar `productTotalCost`/`receitaCostPerUnit` de novo
+            // (ex.: se recalcular ao vivo depois de editar uma linha), sem precisar buscar a
+            // Receita de novo no servidor. `custoPorUnidade` acima já é o atalho pronto pra quem
+            // só quer EXIBIR o valor sem recalcular nada.
+            ingredients: pi.componentProduct.ingredients.map((ci) => ({
+              quantidadeUsada: ci.quantidadeUsada,
+              percentualPerda: ci.percentualPerda,
+              ingredient: ci.ingredient
+                ? { precoAtual: ci.ingredient.precoAtual, quantidadeEmbalagem: ci.ingredient.quantidadeEmbalagem }
+                : null,
+            })),
+          }
+        : null,
     })),
   }));
 

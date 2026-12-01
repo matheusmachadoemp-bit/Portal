@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import { assertEmpresaAccess } from "@/lib/empresa";
@@ -8,6 +9,8 @@ import { isProductCategory } from "@/lib/ficha-code-core";
 import { cleanProductName, normalizeProductName } from "@/lib/ficha-nome";
 import { DuplicateProductNameError, withUniqueProductName } from "@/lib/ficha-nome-server";
 import { autoLinkResaleIngredientLocked } from "@/lib/ficha-autolink";
+import { validateProductIngredientLines } from "@/lib/ficha-ingrediente-linhas";
+import { PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 import { capitalizeFirstLetter } from "@/lib/text";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -65,6 +68,38 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const targetCategory: string = body.category ?? existing.category;
   const categoryChanged = targetCategory !== existing.category;
 
+  // Linhas que referenciam uma Receita (`componentProductId`) em vez de um Insumo — ver
+  // src/lib/ficha-ingrediente-linhas.ts. Validado contra `targetCategory` (não `existing.category`):
+  // a mudança de categoria e a troca de ingredientes podem vir na MESMA requisição.
+  if (body.ingredients) {
+    const lineValidationError = await validateProductIngredientLines(prisma, {
+      empresaId: existing.empresaId,
+      productCategory: targetCategory,
+      lines: body.ingredients,
+    });
+    if (lineValidationError) {
+      return NextResponse.json({ error: lineValidationError }, { status: 400 });
+    }
+  }
+
+  // Rendimento da Receita: mesma exigência da criação (ver POST em
+  // src/app/api/ficha-tecnica/produtos/route.ts) — `pesoFinal` (quantidade) e `unidadeRendimento`
+  // (unidade) são obrigatórios pra categoria RECEITA. Usa o valor EFETIVO (o que esta edição vai
+  // gravar, calculado como "o que veio no body, senão o que já existia") porque esta rota aceita
+  // atualização parcial — mudar só a categoria para RECEITA sem reenviar rendimento/unidade deve
+  // falhar se o produto nunca teve esses campos preenchidos antes.
+  if (targetCategory === "RECEITA") {
+    const effectivePesoFinal = body.pesoFinal !== undefined ? Number(body.pesoFinal) : existing.pesoFinal;
+    const effectiveUnidadeRendimento =
+      body.unidadeRendimento !== undefined ? body.unidadeRendimento : existing.unidadeRendimento;
+    if (!effectivePesoFinal) {
+      return NextResponse.json({ error: "Informe o rendimento total da receita (ex.: 5)." }, { status: 400 });
+    }
+    if (!effectiveUnidadeRendimento || !String(effectiveUnidadeRendimento).trim()) {
+      return NextResponse.json({ error: "Informe a unidade do rendimento da receita (ex.: kg, L, un)." }, { status: 400 });
+    }
+  }
+
   const data = {
     name: name ?? undefined,
     // Só grava a categoria quando ela MUDA (e aí passa pela trava abaixo): reenviar a mesma categoria
@@ -76,6 +111,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     rendimento: body.rendimento ?? undefined,
     tamanho: body.tamanho ?? undefined,
     pesoFinal: body.pesoFinal !== undefined ? Number(body.pesoFinal) : undefined,
+    unidadeRendimento: body.unidadeRendimento ?? undefined,
     precoVenda: body.precoVenda !== undefined ? Number(body.precoVenda) : undefined,
     modoPreparo: body.modoPreparo ?? undefined,
     tempoPreparo: body.tempoPreparo !== undefined ? Number(body.tempoPreparo) : undefined,
@@ -107,9 +143,18 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     await prisma.productIngredient.deleteMany({ where: { productId: id } });
     await prisma.productIngredient.createMany({
       data: body.ingredients.map(
-        (i: { ingredientId: string; quantidadeUsada: string; percentualPerda: string }, idx: number) => ({
+        (
+          i: {
+            ingredientId?: string | null;
+            componentProductId?: string | null;
+            quantidadeUsada: string;
+            percentualPerda: string;
+          },
+          idx: number
+        ) => ({
           productId: id,
-          ingredientId: i.ingredientId,
+          ingredientId: i.ingredientId || null,
+          componentProductId: i.componentProductId || null,
           quantidadeUsada: Number(i.quantidadeUsada) || 0,
           percentualPerda: Number(i.percentualPerda) || 0,
           order: idx,
@@ -135,7 +180,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const product = await prisma.product.findUnique({
     where: { id },
-    include: { ingredients: { include: { ingredient: true }, orderBy: { order: "asc" } } },
+    include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE, orderBy: { order: "asc" } } },
   });
 
   return NextResponse.json({ product });
@@ -156,6 +201,29 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
       { status: 403 }
     );
   }
-  await prisma.product.delete({ where: { id } });
+  try {
+    await prisma.product.delete({ where: { id } });
+  } catch (e) {
+    // `ProductIngredient.componentProductId` usa `onDelete: Restrict` de propósito (ver
+    // comentário no schema): nunca deixar excluir uma Receita que está em uso, nem
+    // silenciosamente nem em cascata. Mesmo padrão de catch de erro P2003 já usado em
+    // `excluirIngredientSeNaoEmUso` (src/lib/ficha-tecnica-server.ts) para a exclusão de Insumo.
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2003") {
+      const usedBy = await prisma.product.findMany({
+        where: { ingredients: { some: { componentProductId: id } } },
+        select: { name: true },
+      });
+      const detail = usedBy.length
+        ? ` Ele está sendo usado como Receita na ficha técnica de: ${usedBy.map((p) => p.name).join(", ")}.`
+        : "";
+      return NextResponse.json(
+        {
+          error: `Não é possível excluir "${existing.name}" porque ele está vinculado a outros registros do sistema.${detail} Remova-o dessas fichas técnicas antes de excluir.`,
+        },
+        { status: 400 }
+      );
+    }
+    throw e;
+  }
   return NextResponse.json({ ok: true });
 }

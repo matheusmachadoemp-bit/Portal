@@ -14,7 +14,18 @@ type ProductForQuality = {
   name: string;
   precoVenda: number;
   updatedAt: string;
-  ingredients: { quantidadeUsada: number; percentualPerda: number; ingredient: { precoAtual: number; quantidadeEmbalagem: number } }[];
+  ingredients: {
+    quantidadeUsada: number;
+    percentualPerda: number;
+    // `null` quando a linha referencia uma Receita em vez de um Insumo — ver `componentProduct`
+    // abaixo e o comentário de `ProductIngredientForCalc` em @/lib/ficha. `productTotalCost`
+    // (import abaixo) já sabe somar o custo das duas origens sozinho.
+    ingredient: { precoAtual: number; quantidadeEmbalagem: number } | null;
+    componentProduct?: {
+      pesoFinal: number | null;
+      ingredients: { quantidadeUsada: number; percentualPerda: number; ingredient: { precoAtual: number; quantidadeEmbalagem: number } | null }[];
+    } | null;
+  }[];
 };
 
 export function QualidadePanel({

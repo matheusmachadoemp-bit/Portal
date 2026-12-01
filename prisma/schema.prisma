@@ -2910,6 +2910,15 @@ enum ProductCategory {
   DELIVERY
   LA_CARTE
   RODIZIO
+  // Receita (semi-preparado reutilizável, ex.: Molho de Tomate, Arroz para Sushi) — pedido do
+  // Matheus pra poder cadastrar um item UMA vez e usá-lo como componente dentro da ficha técnica
+  // de qualquer outro produto (Pizza, Temaki etc.), com o custo entrando automaticamente no
+  // cálculo em vez de recalcular o preparo toda vez. Compartilhada entre as duas lojas (sem
+  // `empresaKey` em FICHA_TECNICA_SUB_MAP/src/lib/ficha.ts, igual Combos/Bebidas/Drinks) — molho e
+  // arroz servem tanto a Nord Pizza quanto a Zarki Sushi. Ver `ProductIngredient.componentProductId`
+  // abaixo para como uma Receita é referenciada dentro de outra ficha técnica, e `Product.
+  // unidadeRendimento` para a unidade do rendimento usado no rateio de custo.
+  RECEITA
 }
 
 model Ingredient {
@@ -3027,43 +3036,87 @@ model StockMovement {
 }
 
 model Product {
-  id           String          @id @default(cuid())
-  empresaId    String
-  empresa      Empresa         @relation(fields: [empresaId], references: [id])
-  name         String
-  code         String          @unique
-  category     ProductCategory
-  photoUrl     String?
-  description  String?
-  rendimento   String?
-  tamanho      String?
-  pesoFinal    Float?
-  precoVenda   Float           @default(0)
-  taxaIfood    Float?
-  modoPreparo  String?
-  tempoPreparo Int?
-  validade     String?
-  responsavel  String?
-  createdById  String
-  createdBy    User            @relation(fields: [createdById], references: [id])
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  id                String          @id @default(cuid())
+  empresaId         String
+  empresa           Empresa         @relation(fields: [empresaId], references: [id])
+  name              String
+  code              String          @unique
+  category          ProductCategory
+  photoUrl          String?
+  description       String?
+  rendimento        String?
+  tamanho           String?
+  /// Para categoria RECEITA: quantidade TOTAL que a receita rende (ex.: 5, se o preparo rende 5kg
+  /// de molho) — junto com `unidadeRendimento` abaixo, é o divisor usado para ratear o custo total
+  /// da receita em "custo por unidade produzida" (ver `receitaCostPerUnit` em src/lib/ficha.ts).
+  /// Reaproveita o mesmo campo já usado (sem mudança de sentido) por todas as OUTRAS categorias
+  /// como "peso final" informativo do preparo — nenhuma delas usa `pesoFinal` em cálculo de custo
+  /// hoje, então não há conflito.
+  pesoFinal         Float?
+  /// Unidade do rendimento de uma Receita (ex.: "kg", "L", "un") — mesmo texto livre do campo
+  /// "Unidade de medida" do Insumo (`Ingredient.unidade`). Só relevante/obrigatório (validado na
+  /// API) quando `category == RECEITA`; `null` para as demais categorias.
+  unidadeRendimento String?
+  precoVenda        Float           @default(0)
+  taxaIfood         Float?
+  modoPreparo       String?
+  tempoPreparo      Int?
+  validade          String?
+  responsavel       String?
+  createdById       String
+  createdBy         User            @relation(fields: [createdById], references: [id])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
-  ingredients         ProductIngredient[]
+  /// Linhas da PRÓPRIA ficha técnica deste produto (via `ProductIngredient.productId`).
+  ingredients         ProductIngredient[]  @relation("ProductIngredientLines")
+  /// Linhas de QUALQUER OUTRA ficha técnica que usam este produto como componente (só populado
+  /// quando `category == RECEITA` — ver `ProductIngredient.componentProductId`). Usada pela
+  /// checagem de exclusão (`DELETE /api/ficha-tecnica/produtos/[id]`) para bloquear excluir uma
+  /// Receita que está em uso.
+  usedAsComponentIn   ProductIngredient[]  @relation("ProductIngredientComponent")
   saleItems           SaleItem[]
   importedSaleItems   ImportedSaleItem[]
   fechamentoRespostas FechamentoResposta[]
 }
 
 model ProductIngredient {
-  id              String     @id @default(cuid())
-  productId       String
-  product         Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
-  ingredientId    String
-  ingredient      Ingredient @relation(fields: [ingredientId], references: [id])
-  order           Int        @default(0)
-  quantidadeUsada Float
-  percentualPerda Float      @default(0)
+  id                 String      @id @default(cuid())
+  productId          String
+  product            Product     @relation("ProductIngredientLines", fields: [productId], references: [id], onDelete: Cascade)
+  /// Insumo usado nesta linha — opcional desde que uma linha também pode, em vez disso, referenciar
+  /// uma Receita (`componentProductId` abaixo). Exatamente um dos dois precisa estar preenchido
+  /// (nunca os dois, nunca nenhum) — Postgres/Prisma não validam XOR nativamente entre colunas, a
+  /// checagem fica na camada de aplicação (POST/PATCH de src/app/api/ficha-tecnica/produtos/route.ts
+  /// e [id]/route.ts). `onDelete: Restrict` EXPLÍCITO de propósito: o padrão do Prisma pra relação
+  /// OPCIONAL é `SetNull` — sem declarar isto na mão, tornar este campo opcional teria TROCADO
+  /// silenciosamente o comportamento de exclusão de Insumo (de "bloqueia excluir insumo em uso",
+  /// que já existia e é o que `excluirIngredientSeNaoEmUso`/src/lib/ficha-tecnica-server.ts espera
+  /// — captura o erro P2003 do Postgres pra essa mesma constraint — para "exclui e zera a linha em
+  /// silêncio", quebrando o XOR acima E a proteção de exclusão já existente). Confirmado comparando
+  /// o SQL gerado por `prisma migrate diff` com e sem esta anotação.
+  ingredientId       String?
+  ingredient         Ingredient? @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  /// Referencia outro `Product` de categoria RECEITA (ex.: usar "Molho de Tomate" dentro da ficha
+  /// técnica de uma Pizza) — ver enum `ProductCategory.RECEITA` acima. `onDelete: Restrict` de
+  /// propósito (mesmo padrão de `ingredientId` acima): nunca permitir excluir uma Receita que está
+  /// em uso, nem silenciosamente nem em cascata — ver `DELETE /api/ficha-tecnica/produtos/[id]`.
+  /// REGRA VALIDADA SÓ EM NÍVEL DE APLICAÇÃO (não há constraint de banco pra isso): um produto de
+  /// categoria RECEITA nunca pode ter uma linha com este campo preenchido — ou seja, uma Receita
+  /// nunca pode conter outra Receita. Isso evita ciclo por construção (uma Receita só soma Insumos,
+  /// nunca outra Receita) sem precisar de detecção recursiva de grafo — o cálculo de custo
+  /// (`productIngredientCost`/`receitaCostPerUnit` em src/lib/ficha.ts) nunca passa de 1 nível de
+  /// recursão por causa desta regra, só com um guard-rail defensivo extra por segurança.
+  componentProductId String?
+  componentProduct   Product?    @relation("ProductIngredientComponent", fields: [componentProductId], references: [id], onDelete: Restrict)
+  order              Int         @default(0)
+  quantidadeUsada    Float
+  percentualPerda    Float       @default(0)
+
+  /// Acelera a checagem de "esta Receita está em uso?" feita antes de excluir um Product (ver
+  /// comentário acima e DELETE /api/ficha-tecnica/produtos/[id]) — sem índice, essa checagem seria
+  /// Seq Scan na tabela inteira de ProductIngredient a cada tentativa de exclusão de Receita.
+  @@index([componentProductId])
 }
 
 model CategoryQualityConfig {

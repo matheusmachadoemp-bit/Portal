@@ -4,7 +4,7 @@ import { ComparativoClient } from "./comparativo-client";
 import { empresaIdsForContext, getActiveEmpresaContext } from "@/lib/empresa";
 import { breakdownMovimentacoesNoPeriodo, cmvRealValor, cmvTeoricoPercentCatalogo, cmvTeoricoPercentPonderado, snapshotsEstoqueEmDatas, valorEstoqueDeSnapshot } from "@/lib/cmv";
 import { quantidadeVendidaPorProdutoNoPeriodo } from "@/lib/cmv-server";
-import { productTotalCost, ingredientCostPerUnit } from "@/lib/ficha";
+import { productTotalCost, ingredientCostPerUnit, PRODUCT_INGREDIENT_INCLUDE } from "@/lib/ficha";
 import { startOfWeek, subDays, subWeeks } from "date-fns";
 import { auth } from "@/auth";
 import { hasModulePermission } from "@/lib/authz";
@@ -69,7 +69,7 @@ export default async function ComparativoPage() {
       orderBy: { createdAt: "desc" },
     }),
     prisma.salesEntry.findMany({ where: { empresaId: { in: empresaIds }, date: { gte: subWeeks(now, WEEKS_SERIE) } } }),
-    prisma.product.findMany({ where: { empresaId: { in: empresaIds } }, include: { ingredients: { include: { ingredient: true } } } }),
+    prisma.product.findMany({ where: { empresaId: { in: empresaIds } }, include: { ingredients: { include: PRODUCT_INGREDIENT_INCLUDE } } }),
     prisma.actionPlan.findMany({ where: { empresaId: { in: empresaIds } }, orderBy: { createdAt: "desc" }, include: { createdBy: { select: { name: true } } } }),
     quantidadeVendidaPorProdutoNoPeriodo(empresaIds, since, now),
   ]);

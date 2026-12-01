@@ -7,6 +7,7 @@ import {
   explodeProductForecastToIngredients,
   rollUpToProductionItems,
   type ProductForecast,
+  type BomLine,
 } from "@/lib/producao-forecast";
 import { logProductionOrderHistory } from "@/lib/producao-server";
 
@@ -68,12 +69,27 @@ export async function generateProductionPlan(
 
   const ingredientIds = items.map((i) => i.ingredientId).filter((id): id is string => !!id);
 
-  const bom = ingredientIds.length
+  // NOTA (tarefa "Receitas como componente de ficha técnica", ver ProductCategory.RECEITA em
+  // prisma/schema.prisma): esta explosão só olha linhas de `ProductIngredient` com `ingredientId`
+  // preenchido — uma ficha técnica que usa uma Receita como componente (`componentProductId`, ex.:
+  // Pizza → Molho de Tomate) não tem, nela mesma, uma linha direta para os insumos DENTRO da
+  // Receita (tomate, cebola...), então esses insumos NÃO entram na previsão de produção enquanto
+  // essa ficha específica usar o componente em vez de listar os insumos crus direto. Gap conhecido,
+  // fora do escopo desta tarefa (módulo de Produção é auto-contido e complexo demais pra tocar de
+  // raspão aqui) — sinalizado no relatório final pro líder avaliar uma tarefa dedicada caso o
+  // Matheus passe a usar Receita em fichas que alimentam este motor de previsão.
+  const bomRows = ingredientIds.length
     ? await prisma.productIngredient.findMany({
         where: { ingredientId: { in: ingredientIds } },
         select: { productId: true, ingredientId: true, quantidadeUsada: true, percentualPerda: true },
       })
     : [];
+  // `where: { ingredientId: { in: ingredientIds } } }` acima já garante ingredientId não-nulo em
+  // toda linha retornada (Postgres nunca compara NULL como membro de IN) — este filtro só existe
+  // para o TypeScript acompanhar essa garantia (o tipo gerado pelo Prisma não sabe disso
+  // estaticamente, já que a coluna passou a ser opcional nesta tarefa para suportar linhas de
+  // Receita/`componentProductId`).
+  const bom: BomLine[] = bomRows.filter((b): b is BomLine => b.ingredientId !== null);
   const productIds = Array.from(new Set(bom.map((b) => b.productId)));
 
   const salesRows = productIds.length

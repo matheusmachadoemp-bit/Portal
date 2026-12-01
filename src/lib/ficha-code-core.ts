@@ -27,6 +27,10 @@ export const DEFAULT_PREFIX_BY_CATEGORY: Record<ProductCategory, string> = {
   DELIVERY: "SK",
   LA_CARTE: "SK",
   RODIZIO: "SK",
+  // Receita (Molho de Tomate, Arroz para Sushi etc.) — compartilhada entre as duas lojas, igual
+  // Combos/Bebidas/Drinks (ver ProductCategory.RECEITA acima). "RC" não colide com nenhum prefixo
+  // já usado (PZ, CB, EF, AC, BG, BB, DR, SB, SK).
+  RECEITA: "RC",
 };
 
 export function isProductCategory(value: unknown): value is ProductCategory {
