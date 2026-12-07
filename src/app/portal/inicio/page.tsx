@@ -15,6 +15,7 @@ import { empresaIdsForContext, getActiveEmpresaContext, GRUPO_SENTINEL, type Emp
 import { perfilInicioForRole, perfilPodeVerPainelGerencial } from "@/lib/inicio";
 import { goalProgressPercent } from "@/lib/goals";
 import { GerencialDashboardClient } from "./gerencial-dashboard-client";
+import { ProducaoRotinaPanel } from "./producao-rotina-panel";
 
 // ---------------------------------------------------------------------------
 // Saudação fixa (não varia por horário) usada como título da Tela de Início
@@ -462,6 +463,12 @@ async function InicioClassico({ userId }: { userId: string | null }) {
   const comparison =
     ctx?.mode === "grupo" && perms.vendas ? await getComparisonRows(ctx.empresas, perms) : null;
 
+  // Loja ativa única (mesmo padrão já usado por outras rotas que precisam de
+  // UMA loja específica, ex. GET /api/loja-nord/rewards) — no modo "Grupo
+  // Nord" consolidado não há uma loja só para buscar a rotina de produção, e
+  // o card de Produção não é renderizado nesse caso (ver uso abaixo).
+  const empresaIdAtiva = ctx?.mode === "single" ? ctx.empresa.id : null;
+
   const allCards: Array<SortableStatCardConfig & { requires: ClassicCardModule }> = [
     {
       key: "faturamento-mes",
@@ -529,6 +536,8 @@ async function InicioClassico({ userId }: { userId: string | null }) {
       {cards.length > 0 && (
         <SortableStatCards storageKey="inicio-kpi-order" className={statsGridClassName(cards.length)} cards={cards} />
       )}
+
+      {perms.producao && empresaIdAtiva && <ProducaoRotinaPanel empresaId={empresaIdAtiva} />}
 
       {comparison && (
         <Section title="Comparativo entre lojas — mês atual">
