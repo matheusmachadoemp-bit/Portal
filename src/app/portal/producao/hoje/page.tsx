@@ -57,7 +57,6 @@ export default async function ProducaoHojePage() {
         categorias={categorias}
         setores={setores}
         teamMembers={teamMembers}
-        canManage={ctx?.mode === "single"}
       />
     </PageContainer>
   );
