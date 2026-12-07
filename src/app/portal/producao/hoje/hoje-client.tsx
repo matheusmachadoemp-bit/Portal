@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, BookOpen, Clock, Play, Printer, RefreshCw, Search, Sparkles, Timer } from "lucide-react";
+import { AlertTriangle, BookOpen, Clock, Play, Printer, Search, Timer } from "lucide-react";
 import { Badge } from "@/components/ui/stat-card";
 import { DynamicIcon } from "@/components/dynamic-icon";
+import { formatNumber } from "@/lib/calc";
 import {
   compareProductionOrders,
   effectiveProductionStatus,
@@ -19,6 +20,17 @@ import { FinalizarModal } from "./finalizar-modal";
 import { EtiquetaModal } from "./etiqueta-modal";
 
 type StatusFilter = "TODOS" | "PENDENTE" | "EM_PRODUCAO" | "CONCLUIDO" | "ATRASADO";
+
+/** Formata uma quantidade de produção (kg, un., etc.) com no máximo 2 casas
+ * decimais e sem resíduo de ponto flutuante (ex.: a previsão em
+ * `src/lib/producao-forecast.ts` pode gerar algo como
+ * `2.3885714285714292`, que aqui vira "2,39"). Quando o valor arredondado é
+ * inteiro, não mostra decimais ("10" em vez de "10,00") para não sujar o
+ * número mais importante do card. */
+function formatQuantidade(value: number): string {
+  const rounded = Math.round(value * 100) / 100;
+  return formatNumber(rounded, Number.isInteger(rounded) ? 0 : 2);
+}
 
 /** Formata uma duração em milissegundos como MM:SS, ou HH:MM:SS a partir de 1 hora. */
 function formatDuration(ms: number): string {
@@ -57,16 +69,14 @@ export function HojeClient({
   categorias,
   setores,
   teamMembers,
-  canManage,
 }: {
   initialOrdens: ProductionOrderDTO[];
   categorias: CategoriaOption[];
   setores: SetorOption[];
   teamMembers: UserOption[];
-  canManage: boolean;
 }) {
   const [ordens, setOrdens] = useState(initialOrdens);
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("TODOS");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("PENDENTE");
   const [categoriaFilter, setCategoriaFilter] = useState("");
   const [setorFilter, setSetorFilter] = useState("");
   const [responsavelFilter, setResponsavelFilter] = useState("");
@@ -75,57 +85,11 @@ export function HojeClient({
   const [finalizando, setFinalizando] = useState<ProductionOrderDTO | null>(null);
   const [imprimindo, setImprimindo] = useState<ProductionOrderDTO | null>(null);
   const [vendoModoPreparo, setVendoModoPreparo] = useState<ProductionOrderDTO | null>(null);
-  const [gerando, setGerando] = useState(false);
-  const [semanaFeriado, setSemanaFeriado] = useState(false);
-  const [gerarFeedback, setGerarFeedback] = useState<{ tone: "success" | "error"; message: string; detail?: string } | null>(
-    null
-  );
 
   async function refresh() {
     const res = await fetch("/api/producao/ordens");
     const data = await res.json();
     setOrdens(data.ordens);
-  }
-
-  async function gerarPlanoHoje() {
-    setGerando(true);
-    setGerarFeedback(null);
-    try {
-      const res = await fetch("/api/producao/planejamento/gerar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ date: new Date().toISOString(), semanaFeriado }),
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data) {
-        await refresh();
-        if (data.totalItens === 0) {
-          setGerarFeedback({
-            tone: "success",
-            message:
-              "Nenhum produto de produção cadastrado ainda — cadastre os itens em Produção > Produtos antes de gerar o plano.",
-          });
-        } else {
-          setGerarFeedback({
-            tone: "success",
-            message: `Plano de hoje gerado: ${data.created} produção(ões) criada(s), ${data.updated} atualizada(s).`,
-            detail:
-              data.skipped > 0
-                ? `${data.skipped} produção(ões) já em andamento ou ajustada(s) manualmente — mantida(s) sem alteração.`
-                : undefined,
-          });
-        }
-      } else {
-        setGerarFeedback({ tone: "error", message: data?.error ?? "Não foi possível gerar o plano de hoje. Tente novamente." });
-      }
-    } catch {
-      setGerarFeedback({
-        tone: "error",
-        message: "Não foi possível gerar o plano de hoje. Verifique sua conexão e tente novamente.",
-      });
-    } finally {
-      setGerando(false);
-    }
   }
 
   const filtered = useMemo(() => {
@@ -192,73 +156,48 @@ export function HojeClient({
             </option>
           ))}
         </select>
-        {canManage && (
-          <div className="ml-auto flex items-center gap-3 shrink-0">
-            <label className="flex items-center gap-1.5 text-xs text-nord-gray cursor-pointer select-none">
-              <input type="checkbox" checked={semanaFeriado} onChange={(e) => setSemanaFeriado(e.target.checked)} />
-              Feriado
-            </label>
-            <button
-              onClick={gerarPlanoHoje}
-              disabled={gerando}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs bg-nord-blue hover:bg-nord-blue-light disabled:opacity-50 text-white font-medium"
-            >
-              {gerando ? <RefreshCw size={13} className="animate-spin" /> : <Sparkles size={13} />} Gerar plano de hoje
-            </button>
-          </div>
-        )}
       </div>
 
-      {gerarFeedback && (
-        <div
-          className={`text-xs rounded-lg px-3 py-2 border space-y-1 ${
-            gerarFeedback.tone === "success"
-              ? "bg-nord-success/10 border-nord-success/30 text-nord-success"
-              : "bg-nord-danger/10 border-nord-danger/30 text-nord-danger"
-          }`}
-        >
-          <p>{gerarFeedback.message}</p>
-          {gerarFeedback.detail && <p className="text-nord-gray">{gerarFeedback.detail}</p>}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
         {filtered.map((ordem) => {
           const quantidade = ordem.quantidadeAprovada ?? ordem.quantidadeSugerida;
           const prazoLabel = new Date(ordem.prazo).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
           return (
-            <div key={ordem.id} className="nord-card p-4 space-y-3">
+            <div key={ordem.id} className="nord-card p-2.5 space-y-2">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <DynamicIcon name={ordem.productionItem.category.icon} size={16} style={{ color: ordem.productionItem.category.color }} />
-                  <p className="text-sm font-semibold text-white">{ordem.productionItem.name}</p>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <DynamicIcon name={ordem.productionItem.category.icon} size={14} style={{ color: ordem.productionItem.category.color }} />
+                  <p title={ordem.productionItem.name} className="text-sm font-semibold text-white truncate">
+                    {ordem.productionItem.name}
+                  </p>
                 </div>
                 <Badge tone={PRODUCTION_STATUS_TONE[ordem.status] ?? "default"}>{PRODUCTION_STATUS_LABEL[ordem.status] ?? ordem.status}</Badge>
               </div>
 
               {ordem.productionItem.setor && (
                 <p className="flex items-center gap-1.5 text-xs text-nord-gray">
-                  <DynamicIcon name={ordem.productionItem.setor.icon} size={11} style={{ color: ordem.productionItem.setor.color }} />
+                  <DynamicIcon name={ordem.productionItem.setor.icon} size={10} style={{ color: ordem.productionItem.setor.color }} />
                   {ordem.productionItem.setor.name}
                 </p>
               )}
 
-              <div className="flex items-baseline gap-2">
-                <span className="text-[11px] text-nord-gray uppercase tracking-wide">Produzir</span>
-                <span className="text-2xl font-semibold tracking-tight text-white">
-                  {quantidade} <span className="text-sm text-nord-gray">{ordem.productionItem.unidade}</span>
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[10px] text-nord-gray uppercase tracking-wide">Produzir</span>
+                <span className="text-xl font-semibold tracking-tight text-white">
+                  {formatQuantidade(quantidade)} <span className="text-xs text-nord-gray">{ordem.productionItem.unidade}</span>
                 </span>
               </div>
 
               {ordem.quantidadeProduzida !== null && (
                 <p className="text-xs text-nord-gray">
-                  Produzido: <span className="text-white font-medium">{ordem.quantidadeProduzida}</span> {ordem.productionItem.unidade}
+                  Produzido: <span className="text-white font-medium">{formatQuantidade(ordem.quantidadeProduzida)}</span>{" "}
+                  {ordem.productionItem.unidade}
                 </p>
               )}
 
               {ordem.status === "CONCLUIDO" && ordem.horaInicio && ordem.horaFim && (
                 <p className="flex items-center gap-1.5 text-xs text-nord-gray">
-                  <Timer size={12} /> Tempo de produção:{" "}
+                  <Timer size={11} /> Tempo de produção:{" "}
                   <span className="font-mono tabular-nums text-white font-medium">
                     {formatDuration(new Date(ordem.horaFim).getTime() - new Date(ordem.horaInicio).getTime())}
                   </span>
@@ -267,7 +206,7 @@ export function HojeClient({
 
               <div className="flex items-center justify-between text-xs text-nord-gray">
                 <span className="flex items-center gap-1">
-                  <Clock size={12} /> Até {prazoLabel}
+                  <Clock size={11} /> Até {prazoLabel}
                 </span>
                 <span className="font-medium" style={{ color: PRODUCTION_PRIORITY_COLOR[ordem.prioridade] }}>
                   {PRODUCTION_PRIORITY_LABEL[ordem.prioridade] ?? ordem.prioridade}
@@ -276,36 +215,38 @@ export function HojeClient({
 
               {ordem.status === "ATRASADO" && (
                 <p className="flex items-center gap-1 text-xs text-nord-danger">
-                  <AlertTriangle size={12} /> Prazo vencido
+                  <AlertTriangle size={11} /> Prazo vencido
                 </p>
               )}
 
-              <p className="text-xs text-nord-gray">Responsável: {ordem.responsavel?.name ?? "—"}</p>
+              <p title={ordem.responsavel?.name ?? "—"} className="text-xs text-nord-gray truncate">
+                Responsável: {ordem.responsavel?.name ?? "—"}
+              </p>
 
               <button
                 onClick={() => setVendoModoPreparo(ordem)}
                 className="w-full flex items-center justify-center gap-1.5 border border-nord-border text-nord-gray hover:text-white text-xs font-medium rounded-lg py-1.5"
               >
-                <BookOpen size={12} /> Modo de preparo
+                <BookOpen size={11} /> Modo de preparo
               </button>
 
               {(ordem.statusReal === "PENDENTE" || (ordem.statusReal === "ATRASADO" && !ordem.horaInicio)) && (
                 <button
                   onClick={() => setIniciando(ordem)}
-                  className="w-full flex items-center justify-center gap-1.5 bg-nord-blue hover:bg-nord-blue-light text-white text-sm font-medium rounded-lg py-2.5"
+                  className="w-full flex items-center justify-center gap-1.5 bg-nord-blue hover:bg-nord-blue-light text-white text-sm font-medium rounded-lg py-2"
                 >
-                  <Play size={14} /> Iniciar Produção
+                  <Play size={13} /> Iniciar Produção
                 </button>
               )}
               {(ordem.status === "EM_PRODUCAO" || ordem.status === "ATRASADO") && ordem.horaInicio && (
                 <p className="flex items-center gap-1.5 text-xs text-nord-gray">
-                  <Timer size={12} /> Em produção há <CronometroAtivo inicio={ordem.horaInicio} />
+                  <Timer size={11} /> Em produção há <CronometroAtivo inicio={ordem.horaInicio} />
                 </p>
               )}
               {(ordem.status === "EM_PRODUCAO" || ordem.status === "ATRASADO") && ordem.horaInicio && (
                 <button
                   onClick={() => setFinalizando(ordem)}
-                  className="w-full flex items-center justify-center gap-1.5 bg-nord-success/90 hover:bg-nord-success text-white text-sm font-medium rounded-lg py-2.5"
+                  className="w-full flex items-center justify-center gap-1.5 bg-nord-success/90 hover:bg-nord-success text-white text-sm font-medium rounded-lg py-2"
                 >
                   Finalizar Produção
                 </button>
@@ -313,9 +254,9 @@ export function HojeClient({
               {ordem.status === "CONCLUIDO" && (
                 <button
                   onClick={() => setImprimindo(ordem)}
-                  className="w-full flex items-center justify-center gap-1.5 border border-nord-border text-nord-gray hover:text-white text-sm font-medium rounded-lg py-2"
+                  className="w-full flex items-center justify-center gap-1.5 border border-nord-border text-nord-gray hover:text-white text-xs font-medium rounded-lg py-1.5"
                 >
-                  <Printer size={13} /> Imprimir Etiqueta
+                  <Printer size={12} /> Imprimir Etiqueta
                 </button>
               )}
             </div>
@@ -325,15 +266,6 @@ export function HojeClient({
           (ordens.length === 0 ? (
             <div className="col-span-full flex flex-col items-center gap-3 text-center py-10">
               <p className="text-sm text-nord-gray">Nenhuma produção gerada para hoje ainda.</p>
-              {canManage && (
-                <button
-                  onClick={gerarPlanoHoje}
-                  disabled={gerando}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm bg-nord-blue hover:bg-nord-blue-light disabled:opacity-50 text-white font-medium"
-                >
-                  {gerando ? <RefreshCw size={14} className="animate-spin" /> : <Sparkles size={14} />} Gerar plano de hoje
-                </button>
-              )}
             </div>
           ) : (
             <p className="col-span-full text-center text-sm text-nord-gray py-10">Nenhuma produção encontrada com esses filtros.</p>
