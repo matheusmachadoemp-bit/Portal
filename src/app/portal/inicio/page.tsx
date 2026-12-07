@@ -116,6 +116,28 @@ type InicioClassicoPerms = {
   metas: boolean;
   /** Atalho "Atualizar ficha técnica" — módulo "ficha-tecnica" (não busca dado nenhum nesta tela, só o link). */
   fichaTecnica: boolean;
+  /**
+   * Card de Produção (Tarefas + Checklist + Produção + Recebimento +
+   * Desperdício) — módulo "producao". É o mesmo "portão" de módulo que já
+   * libera as outras telas de Produção (ex. `/portal/producao/hoje`), não
+   * um perfil novo — não existe hoje nenhum campo "é da produção" separado
+   * de permissão de módulo.
+   *
+   * Diferente dos outros campos de `InicioClassicoPerms` acima (que já
+   * ligam/desligam uma seção renderizada por `getData`, abaixo), o DADO
+   * deste card não é buscado aqui: fica em `loadRotinaProducao`
+   * (src/lib/inicio.ts), servido por `GET /api/inicio/rotina-producao`
+   * (que já faz a própria checagem de módulo "producao" antes de chamar
+   * essa função, então não depende deste campo para não desperdiçar
+   * query) — mesmo padrão client-fetched de `GET /api/inicio/rotina` +
+   * `RotinaPanel` (painel Gerencial), e não o padrão "busca tudo aqui no
+   * Server Component" que o resto desta tela clássica usa. Só existe
+   * backend por enquanto: o card em si (`"use client"`) ainda não foi
+   * desenhado — é trabalho futuro do Caio consumir essa rota e, aí sim,
+   * usar `perms.producao` aqui para decidir se renderiza o card, como
+   * `{perms.metas && <Section>...</Section>}` já faz abaixo para Metas.
+   */
+  producao: boolean;
 };
 
 /**
@@ -135,17 +157,18 @@ type InicioClassicoPerms = {
  */
 async function resolveInicioClassicoPerms(userId: string | null): Promise<InicioClassicoPerms> {
   if (!userId) {
-    return { vendas: false, rh: false, marketing: false, metas: false, fichaTecnica: false };
+    return { vendas: false, rh: false, marketing: false, metas: false, fichaTecnica: false, producao: false };
   }
 
-  const [vendas, rh, marketing, metas, fichaTecnica] = await Promise.all([
+  const [vendas, rh, marketing, metas, fichaTecnica, producao] = await Promise.all([
     hasModulePermission(userId, "vendas", "canView"),
     hasModulePermission(userId, "rh", "canView"),
     hasModulePermission(userId, "marketing", "canView"),
     hasModulePermission(userId, "metas", "canView"),
     hasModulePermission(userId, "ficha-tecnica", "canView"),
+    hasModulePermission(userId, "producao", "canView"),
   ]);
-  return { vendas, rh, marketing, metas, fichaTecnica };
+  return { vendas, rh, marketing, metas, fichaTecnica, producao };
 }
 
 async function getData(
