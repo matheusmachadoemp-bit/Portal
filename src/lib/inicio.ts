@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { Prisma, PurchaseStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { pct, safeDiv } from "@/lib/calc";
 import { resolveCrmPeriod, type CrmPeriodKey } from "@/lib/crm";
@@ -16,6 +16,7 @@ import {
 import { loadChecklistOccurrencesDoDia } from "@/lib/checklist-server";
 import { isTaskOverdue, effectiveTaskStatus } from "@/lib/tarefas";
 import { generateDueTaskOccurrences } from "@/lib/tarefas-server";
+import { getProducaoDashboardData } from "@/lib/producao-server";
 import { computeGoalStatus, goalProgressPercent, GOAL_CATEGORY_LABEL, GOAL_CATEGORY_ROUTE, type GoalDirectionKey } from "@/lib/goals";
 
 // ---------------------------------------------------------------------------
@@ -668,6 +669,158 @@ export function sortRotinaItems(itens: RotinaItem[], now: Date = new Date()): Ro
       return diff !== 0 ? diff : a.index - b.index;
     })
     .map(({ item }) => item);
+}
+
+// ---------------------------------------------------------------------------
+// "Card de Produção" da Tela de Início clássica (GET /api/inicio/
+// rotina-producao) — diferente de "Minha rotina de hoje" acima (que mistura
+// Tarefas+Checklist+Metas+Pesquisas num feed único, item a item), este é um
+// resumo fixo de 5 áreas fixas (Tarefas, Checklist, Produção, Recebimento,
+// Desperdício) para quem trabalha com Produção — liberado pelo módulo
+// "producao" (`InicioClassicoPerms.producao`, em
+// src/app/portal/inicio/page.tsx), o mesmo portão que já libera as telas
+// `/portal/producao/*`. Hoje a tela clássica (COLABORADOR/SUPERVISOR) não
+// mostrava nada desses 5 itens.
+// ---------------------------------------------------------------------------
+
+export type RotinaProducaoItemKey = "tarefas" | "checklist" | "producao" | "recebimento" | "desperdicio";
+
+export type RotinaProducaoItem = {
+  key: RotinaProducaoItemKey;
+  label: string;
+  /**
+   * Quantidade a mostrar na linha — o que ela conta varia por item (ver
+   * `loadRotinaProducao`, abaixo): "tarefas"/"checklist" são o que está
+   * atribuído a ESTE usuário hoje; "producao" é o total pendente da LOJA
+   * hoje (não um recorte por usuário — ver decisão de design no comentário
+   * da função); "recebimento" é a fila de pedidos aguardando conferência
+   * da loja; "desperdicio" é só informativo (ver `temPendencia` abaixo).
+   */
+  quantidade: number;
+  /**
+   * `true`/`false` para os 4 itens que são filas de trabalho reais (tem ou
+   * não tem algo pendente agora). `null` só para "desperdicio": `Loss` é um
+   * LOG histórico de perdas já registradas, sem nenhum conceito de "perda
+   * pendente" esperando ação — não é uma fila, então não faz sentido
+   * desenhar um badge de "pendente" nessa linha. Quem for montar a UI deste
+   * card (Caio) não deveria tratar `temPendencia === null` como "false":
+   * são semânticas diferentes (não existe estado "em dia" para um log).
+   */
+  temPendencia: boolean | null;
+  /** Sempre `false` quando `temPendencia` é `null` (não há "atraso" para um log histórico). */
+  atrasado: boolean;
+  actionHref: string;
+};
+
+/** Conjunto de status de `Purchase` tratados como "aguardando" pela própria tela de Recebimento — ver `src/app/portal/estoque/recebimento/page.tsx` (consulta `pendentes`) e `src/app/api/estoque/recebimento/route.ts`. Reaproveitado aqui para o número do card bater com o que a tela de destino mostra ao clicar. */
+const PURCHASE_STATUS_PENDENTE: PurchaseStatus[] = [
+  "PEDIDO_REALIZADO",
+  "AGUARDANDO_ENTREGA",
+  "EM_CONFERENCIA",
+  "RECEBIDO_PARCIAL",
+];
+
+/**
+ * Resumo das 5 áreas de Produção para o card novo da Tela de Início
+ * clássica — ver comentário da seção acima. Só deveria ser chamada quando
+ * `hasModulePermission(userId, "producao", "canView")` já liberou (quem
+ * chama decide isso, ver `GET /api/inicio/rotina-producao`), para não gastar
+ * estas 5 consultas em quem não tem acesso ao módulo.
+ *
+ * DECISÃO — "Produção" mostra o total da LOJA, não um recorte por usuário:
+ * diferente de Tarefas/Checklist (que já têm um responsável/substituto
+ * definido por registro desde a criação), `ProductionOrder.responsavelId`
+ * só é preenchido quando ALGUÉM clica em "Iniciar" (ver
+ * `iniciarProductionOrder`, src/lib/producao-server.ts) — filtrar por
+ * `responsavelId: userId` aqui mostraria "nada pendente" para praticamente
+ * qualquer colaborador de produção o dia inteiro, mesmo com produção real
+ * esperando alguém pegar. Por isso este item reaproveita
+ * `getProducaoDashboardData` (mesma função e mesmo critério usados por
+ * `/portal/producao/hoje` e pelo dashboard em `/portal/producao`) para o
+ * total de produções de HOJE ainda não concluídas (pendentes + atrasadas)
+ * da loja inteira.
+ *
+ * DECISÃO — "Recebimento" é uma consulta nova (não existia nenhuma
+ * contagem de "aguardando" pronta): usa o mesmo conjunto de status que a
+ * própria tela de Recebimento já trata como pendente
+ * (`PURCHASE_STATUS_PENDENTE`, acima), para o número do card bater com o
+ * que a tela de destino mostra ao clicar. "Atrasado" é um critério novo e
+ * autocontido (não existia em nenhum outro lugar do app): algum desses
+ * pedidos pendentes já passou da própria `previsaoEntrega`.
+ *
+ * NUANCE — "Desperdício" (`Loss`) não é uma fila de trabalho: é só um LOG
+ * histórico de perdas já registradas, sem nenhum conceito de "perda
+ * pendente" esperando ação (diferente dos outros 4 itens). Por isso
+ * `quantidade` aqui é só informativa ("quantos registros de perda hoje",
+ * mesmo recorte de dia usado pelo resto deste arquivo via
+ * `spDayStart`/`spDayEnd`) e `temPendencia` é sempre `null` — nunca
+ * `true`/`false`. Ver comentário de `RotinaProducaoItem.temPendencia`.
+ */
+export async function loadRotinaProducao(
+  empresaId: string,
+  userId: string,
+  nomeLoja: string,
+  nomeUsuario: string,
+  now: Date = new Date()
+): Promise<RotinaProducaoItem[]> {
+  const [tarefas, checklist, producaoDashboard, recebimentoPendentes, desperdicioHoje] = await Promise.all([
+    loadRotinaTarefas(empresaId, userId, nomeLoja, nomeUsuario, now),
+    loadRotinaChecklist(empresaId, userId, nomeLoja, nomeUsuario, now),
+    getProducaoDashboardData([empresaId], now),
+    prisma.purchase.findMany({
+      where: { empresaId, status: { in: PURCHASE_STATUS_PENDENTE } },
+      select: { previsaoEntrega: true },
+    }),
+    prisma.loss.count({ where: { empresaId, data: { gte: spDayStart(now), lte: spDayEnd(now) } } }),
+  ]);
+
+  const producaoQuantidade = producaoDashboard.pendentes + producaoDashboard.atrasadas;
+  const recebimentoAtrasado = recebimentoPendentes.some(
+    (p) => p.previsaoEntrega != null && p.previsaoEntrega < now
+  );
+
+  return [
+    {
+      key: "tarefas",
+      label: "Tarefas",
+      quantidade: tarefas.length,
+      temPendencia: tarefas.length > 0,
+      atrasado: tarefas.some((t) => t.atrasado),
+      actionHref: "/portal/tarefas/tarefas",
+    },
+    {
+      key: "checklist",
+      label: "Checklist",
+      quantidade: checklist.length,
+      temPendencia: checklist.length > 0,
+      atrasado: checklist.some((c) => c.atrasado),
+      actionHref: "/portal/tarefas/checklist",
+    },
+    {
+      key: "producao",
+      label: "Produção",
+      quantidade: producaoQuantidade,
+      temPendencia: producaoQuantidade > 0,
+      atrasado: producaoDashboard.atrasadas > 0,
+      actionHref: "/portal/producao/hoje",
+    },
+    {
+      key: "recebimento",
+      label: "Recebimento",
+      quantidade: recebimentoPendentes.length,
+      temPendencia: recebimentoPendentes.length > 0,
+      atrasado: recebimentoAtrasado,
+      actionHref: "/portal/estoque/recebimento",
+    },
+    {
+      key: "desperdicio",
+      label: "Desperdício",
+      quantidade: desperdicioHoje,
+      temPendencia: null,
+      atrasado: false,
+      actionHref: "/portal/estoque/perdas",
+    },
+  ];
 }
 
 // ---------------------------------------------------------------------------
