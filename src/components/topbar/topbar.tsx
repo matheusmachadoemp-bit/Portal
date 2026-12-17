@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { useMobileSidebar } from "@/components/sidebar/mobile-sidebar-context";
 import { NotificationBell } from "@/components/sidebar/notification-bell";
 import { FeedbackModal } from "@/components/feedback/feedback-modal";
+import { QuickActionsMenu } from "./quick-actions-menu";
+import type { QuickAction } from "./quick-actions";
 import { UserMenu, type UserProfile } from "./user-menu";
 
 function nowInSaoPaulo() {
@@ -62,10 +64,14 @@ export function Topbar({
   title,
   subtitle,
   user = null,
+  quickActions = [],
 }: {
   title: string;
   subtitle?: string;
   user?: UserProfile | null;
+  /** Atalhos rápidos do setor do usuário logado (ver `@/components/topbar/quick-actions`) —
+   *  já resolvidos no servidor por `PageContainer`, lista vazia por padrão (nenhum atalho). */
+  quickActions?: QuickAction[];
 }) {
   const { setOpen: setMobileMenuOpen } = useMobileSidebar();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -121,6 +127,7 @@ export function Topbar({
           insistir nos 256px fixos e estourar o grupo. */}
       <div className="flex items-center gap-3 sm:min-w-0 sm:max-w-[calc(50%-32px)] lg:max-w-[calc(50%-100px)]">
         <FeedbackTriggerButton onClick={() => setFeedbackOpen(true)} className="sm:hidden" />
+        <QuickActionsMenu actions={quickActions} />
         <NotificationBell />
         <div className="relative hidden md:flex flex-1 min-w-0 max-w-64">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-nord-gray" />

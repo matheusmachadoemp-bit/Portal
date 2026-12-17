@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, LabelList } from "recharts";
 import { Section, Badge } from "@/components/ui/stat-card";
 import { SortableStatCards } from "@/components/ui/sortable-stat-cards";
@@ -51,6 +52,22 @@ export function PerdasClient({
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Atalho rápido "Desperdício" da Topbar (ver `@/components/topbar/quick-actions`) linka pra
+  // cá com "?nova=1" — abre o formulário "Registrar perda" sozinho, sem precisar clicar em
+  // "+Nova perda" de novo. Só abre se o usuário puder de fato registrar (mesma condição que já
+  // controla se o botão "+Nova perda" aparece, abaixo) — sem permissão, o link só leva até a
+  // lista, igual aconteceria clicando em "Perdas e Desperdícios" pelo menu lateral.
+  const searchParams = useSearchParams();
+  useEffect(() => {
+    if (searchParams.get("nova") === "1" && canCreate) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- abre o modal a partir do parâmetro de URL, só uma vez ao montar
+      setForm(emptyForm);
+      setError(null);
+      setShowForm(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- só quer reagir ao parâmetro de URL, não a toda mudança de `canCreate`
+  }, [searchParams]);
 
   function applyPeriodo(key: RollingPeriodKey, newFrom?: string, newTo?: string) {
     setPeriodo(key);
