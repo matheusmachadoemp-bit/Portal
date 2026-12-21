@@ -8,6 +8,49 @@ import type { Empresa } from "@prisma/client";
 export type SaiposSyncOutcome = { ok: true; recordsSynced: number } | { ok: false; error: string };
 
 /**
+ * Confirma apenas a FORMA de um JWT (3 partes não-vazias separadas por ".") —
+ * não valida assinatura nem decodifica o conteúdo. É o suficiente para
+ * distinguir um token genuíno da Saipos (sempre nesse formato) de um valor
+ * salvo corrompido, vazio ou mal colado (que, na prática, vem sem nenhum
+ * ponto ou com um formato bem diferente).
+ *
+ * Achado (auditoria do Jonas, dez/2026): o token decifrado era mandado direto
+ * pra Saipos sem nenhuma checagem de formato antes. Isso torna impossível
+ * diferenciar, pelo erro "401 JWT cryptographic operation failed" que a
+ * PRÓPRIA Saipos devolve, dois cenários bem diferentes: (a) um token
+ * genuíno sendo rejeitado por ela (ex.: tipo de credencial errado, token
+ * expirado, instabilidade do lado deles) de (b) um valor salvo que nunca
+ * chegou a ser um JWT de verdade. Esta checagem resolve o caso (b) com uma
+ * mensagem clara, acionável pelo usuário, em vez de deixar a Saipos devolver
+ * um erro genérico sobre um valor que a gente já sabia, antes de gastar uma
+ * chamada de rede, que não tinha a forma certa.
+ */
+export function looksLikeJwt(value: string): boolean {
+  const parts = value.split(".");
+  return parts.length === 3 && parts.every((part) => part.length > 0);
+}
+
+/**
+ * Remove um prefixo "Bearer " (case-insensitive, com qualquer quantidade de
+ * espaço em branco depois), se presente, e normaliza espaços nas pontas.
+ *
+ * Achado (dez/2026, mesmo caso real que motivou a checagem de formato acima):
+ * o painel da Saipos exibe o valor do token já com esse prefixo HTTP
+ * ("Bearer eyJhbGci..."), destinado a ser colado direto no header
+ * `Authorization`. Se isso for salvo como está, o header final que
+ * `fetchSaiposSales` monta (`Authorization: Bearer ${token}`) vira
+ * "Bearer Bearer eyJ..." — duplicado e inválido — porque aquele `fetchSaiposSales`
+ * já adiciona o prefixo "Bearer " sozinho. Esta limpeza é aplicada tanto ao
+ * salvar o token (`PATCH /api/configuracoes/saipos`, pra nunca mais gravar o
+ * prefixo) quanto ao usá-lo aqui logo após decifrar (pra corrigir, sem
+ * precisar recadastrar nada, um token que já tinha sido salvo com o prefixo
+ * embutido antes desta correção existir).
+ */
+export function stripBearerPrefix(value: string): string {
+  return value.trim().replace(/^bearer\s+/i, "").trim();
+}
+
+/**
  * Atualiza em lote as vendas da Saipos já existentes com uma única query SQL
  * (`UPDATE ... FROM UNNEST(...)`), no mesmo espírito de
  * `upsertMetaAdsInsightRows` em `meta-ads-sync.ts`. A versão anterior usava
@@ -96,6 +139,13 @@ export async function syncEmpresaSaiposSales(
     if (!token) {
       throw new Error(
         "O token salvo está em um formato inválido ou corrompido — tente cadastrar o token novamente em Configurações."
+      );
+    }
+    token = stripBearerPrefix(token);
+    if (!looksLikeJwt(token)) {
+      // Nunca incluir o valor do token (nem truncado) aqui nem em log nenhum.
+      throw new Error(
+        "O token salvo para esta loja não parece ser um JWT válido (formato inesperado). Verifique se o valor foi colado corretamente em Configurações > Integração Saipos, ou gere um token novo no painel da Saipos e salve-o novamente aqui."
       );
     }
 
