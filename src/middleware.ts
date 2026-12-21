@@ -22,6 +22,11 @@ const PUBLIC_PATHS = [
   // autenticadas da Etapa 1/2: na 13ª posição da string uma tem "r" e a outra "s").
   "/reservar",
   "/api/reservar",
+  // Painel ao Vivo — tela pública (sem login) pensada para ficar aberta numa
+  // TV/tablet do balcão ou cozinha, por loja (/painel-ao-vivo/<key da loja>),
+  // mais a API pública que ela consome.
+  "/painel-ao-vivo",
+  "/api/publico",
 ];
 
 // Caminhos públicos liberados por IGUALDADE exata (não por prefixo): rota nova criada embaixo deles
