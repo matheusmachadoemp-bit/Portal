@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import bcrypt from "bcryptjs";
 import { hasModulePermission, resolveDefaultPermissionProfileId } from "@/lib/authz";
+import { ADMIN_TARGET_FORBIDDEN_MESSAGE, canActOnTargetUser } from "@/lib/usuarios-guard";
 
 // Espelha `OPERATIONAL_ROLES` de `src/app/api/usuarios/route.ts` (POST) — qualquer mudança lá
 // precisa ser replicada aqui. Usado só pelo guard de troca de Nível de acesso perto do bloco de
@@ -17,6 +18,23 @@ async function ensureAdmin() {
   return session.user;
 }
 
+// Terceira camada da ordem cargo -> permissão -> ALVO: confere o cargo de QUEM ESTÁ SENDO
+// editado/excluído (as duas primeiras só olham quem chama). Só um Administrador pode alterar ou
+// excluir um usuário Administrador — sem isso, um Gestor (nível "Editar" em todos os módulos por
+// padrão) trocava a senha/e-mail do Administrador e tomava a conta, desativava, mexia em
+// permissões/lojas ou excluía. A decisão em si mora em `@/lib/usuarios-guard` (função pura,
+// testada sem banco). Devolve a resposta de erro pronta (404 se o alvo não existe — antes virava
+// um 500 do Prisma; 403 se o cargo de quem chama não pode mexer nesse alvo) ou `null` se pode
+// seguir. Sempre chamada ANTES de ler qualquer campo do corpo, então vale para todos eles.
+async function guardTargetUser(callerRole: string, targetId: string): Promise<NextResponse | null> {
+  const target = await prisma.user.findUnique({ where: { id: targetId }, select: { role: true } });
+  if (!target) return NextResponse.json({ error: "Usuário não encontrado." }, { status: 404 });
+  if (!canActOnTargetUser(callerRole, target.role)) {
+    return NextResponse.json({ error: ADMIN_TARGET_FORBIDDEN_MESSAGE }, { status: 403 });
+  }
+  return null;
+}
+
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await ensureAdmin();
   if (!user) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -27,6 +45,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     );
   }
   const { id } = await params;
+  const blocked = await guardTargetUser(user.role, id);
+  if (blocked) return blocked;
   const body = await req.json();
 
   // Nome vazio/só espaço (ou `null` explícito) não é um "não mexe" — isso é a chave `name`
@@ -219,6 +239,8 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     );
   }
   const { id } = await params;
+  const blocked = await guardTargetUser(user.role, id);
+  if (blocked) return blocked;
   if (id === user.id) {
     return NextResponse.json({ error: "Você não pode excluir seu próprio usuário." }, { status: 400 });
   }
