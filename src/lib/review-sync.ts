@@ -47,6 +47,35 @@ function errorMessageOf(err: unknown): string {
 }
 
 /**
+ * Pontos de integração externos de `syncEmpresaReviews` (decifrar segredo, falar com a API do
+ * iFood, gerar resposta via IA, gravar no banco) agrupados para poder ser substituídos por dublês
+ * em teste automatizado (`src/lib/review-sync.test.ts`) — nenhum dos três agentes de teste do
+ * projeto (mock de módulo ESM, `node:test`'s `mock.module`, ou monkey-patch de import namespace)
+ * funciona de forma confiável aqui porque essas funções são chamadas por REFERÊNCIA LOCAL dentro
+ * deste arquivo (não através do objeto de exports), que é imutável de fora. O padrão (nenhum
+ * argumento) continua chamando exatamente as mesmas funções de sempre — comportamento de produção
+ * inalterado; só existe para permitir injeção de dublês no teste.
+ */
+export type ReviewSyncDeps = {
+  decryptSecret: typeof decryptSecret;
+  getIfoodAccessToken: typeof getIfoodAccessToken;
+  fetchIfoodReviews: typeof fetchIfoodReviews;
+  postIfoodReviewAnswer: typeof postIfoodReviewAnswer;
+  generateReviewReply: typeof generateReviewReply;
+  /** Thin wrapper em volta de `prisma.review.upsert` — só para poder ser trocado por um dublê em teste. */
+  upsertReview: (args: Prisma.ReviewUpsertArgs) => Promise<unknown>;
+};
+
+const defaultReviewSyncDeps: ReviewSyncDeps = {
+  decryptSecret,
+  getIfoodAccessToken,
+  fetchIfoodReviews,
+  postIfoodReviewAnswer,
+  generateReviewReply,
+  upsertReview: (args) => prisma.review.upsert(args),
+};
+
+/**
  * Decide o destino de UMA avaliação já com status `NOT_REPLIED` na API do iFood — gera a
  * resposta via IA, aplica a checagem de palavra-chave de risco (2ª rede de segurança, ver
  * `src/lib/review-risk.ts`) e, se estiver tudo certo E `mode === "real"`, publica. Função
@@ -62,10 +91,11 @@ async function processNotRepliedReview(params: {
   merchantId: string;
   empresaName: string;
   base: ReviewBaseData;
+  deps: ReviewSyncDeps;
 }): Promise<ReviewUpsertFields> {
-  const { mode, accessToken, merchantId, empresaName, base } = params;
+  const { mode, accessToken, merchantId, empresaName, base, deps } = params;
 
-  const generated = await generateReviewReply({
+  const generated = await deps.generateReviewReply({
     empresaName,
     rating: base.rating,
     comment: base.comment,
@@ -107,7 +137,7 @@ async function processNotRepliedReview(params: {
     return { status: "SIMULADA", generatedReply: generated.reply, postedReply: null, repliedAt: null, errorMessage: null };
   }
 
-  const posted = await postIfoodReviewAnswer(accessToken, merchantId, base.externalReviewId, generated.reply);
+  const posted = await deps.postIfoodReviewAnswer(accessToken, merchantId, base.externalReviewId, generated.reply);
   if (posted.ok) {
     return {
       status: "RESPONDIDA",
@@ -198,11 +228,16 @@ export function defaultReviewSyncRange(): { start: Date; end: Date } {
  * Anthropic devem receber uma rajada de chamadas simultâneas por loja (CLAUDE.md: "seja
  * conservador, sem rajada de requisições"). O volume esperado de avaliações novas por loja por
  * dia é pequeno (tipicamente poucas unidades), então isso não é um problema de performance real.
+ *
+ * `deps` (ver `ReviewSyncDeps` acima): nunca precisa ser passado em produção (o valor padrão
+ * chama as implementações reais de sempre) — existe só para `src/lib/review-sync.test.ts`
+ * injetar dublês de rede/IA/banco sem bater em API real.
  */
 export async function syncEmpresaReviews(
   empresa: Pick<Empresa, "id" | "name" | "ifoodClientId" | "ifoodClientSecretCipher" | "ifoodMerchantId">,
   range: { start: Date; end: Date } = defaultReviewSyncRange(),
-  mode: ReviewSyncMode = "real"
+  mode: ReviewSyncMode = "real",
+  deps: ReviewSyncDeps = defaultReviewSyncDeps
 ): Promise<ReviewSyncOutcome> {
   const { ifoodClientId: clientId, ifoodClientSecretCipher: clientSecretCipher, ifoodMerchantId: merchantId } = empresa;
   if (!clientId || !clientSecretCipher || !merchantId) {
@@ -212,7 +247,7 @@ export async function syncEmpresaReviews(
   try {
     let clientSecret: string;
     try {
-      clientSecret = decryptSecret(clientSecretCipher);
+      clientSecret = deps.decryptSecret(clientSecretCipher);
     } catch (err) {
       return {
         ok: false,
@@ -226,10 +261,10 @@ export async function syncEmpresaReviews(
       };
     }
 
-    const tokenResult = await getIfoodAccessToken(clientId, clientSecret);
+    const tokenResult = await deps.getIfoodAccessToken(clientId, clientSecret);
     if (!tokenResult.ok) return { ok: false, error: tokenResult.error };
 
-    const reviewsResult = await fetchIfoodReviews(tokenResult.accessToken, merchantId, range);
+    const reviewsResult = await deps.fetchIfoodReviews(tokenResult.accessToken, merchantId, range);
     if (!reviewsResult.ok) return { ok: false, error: reviewsResult.error };
 
     let processed = 0;
@@ -268,10 +303,11 @@ export async function syncEmpresaReviews(
               merchantId,
               empresaName: empresa.name,
               base,
+              deps,
             })
           : resolveClosedReviewFields(record, base);
 
-      await prisma.review.upsert({
+      await deps.upsertReview({
         where: {
           empresaId_platform_externalReviewId: {
             empresaId: empresa.id,
