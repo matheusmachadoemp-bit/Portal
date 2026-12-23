@@ -60,10 +60,14 @@ const RISK_KEYWORDS: string[] = [
   "vidro",
   "plastico na comida",
   "mofo",
-  "mofado",
+  // "mofad" (raiz, sem terminação) de propósito — mesmo motivo de "alerg" abaixo: "mofado"
+  // (terminação fixa) cobria "mofados" (plural masculino, por ser prefixo) mas não cobria
+  // "mofada"/"mofadas" (feminino) — achado de revisão. A raiz cobre qualquer flexão de
+  // gênero/número sem precisar listar cada uma.
+  "mofad",
   "podre",
   // "vencido" sozinho REMOVIDO (era falso positivo real — achado do Teulis: "cartão de crédito
-  // vencido" não tem nada a ver com produto estragado). "fora da validade"/"mofo"/"mofado"/
+  // vencido" não tem nada a ver com produto estragado). "fora da validade"/"mofo"/"mofad"/
   // "podre" abaixo já cobrem o cenário de produto vencido/estragado sem essa ambiguidade.
   "fora da validade",
   // "alerg" (raiz, sem terminação) de propósito — testado ao vivo que "alergia"/"alergico"

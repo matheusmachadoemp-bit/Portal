@@ -86,10 +86,11 @@ test("containsRiskKeyword: categoria mofo/podre/validade", () => {
   }
 });
 
-test("containsRiskKeyword: ACHADO (não corrigido, só documentado) — \"mofado\" (como substring) cobre o masculino plural \"mofados\" de graça, mas não cobre o feminino \"mofada\"/\"mofadas\"; diferente de \"alerg\" (tratado como raiz exatamente para evitar esse tipo de lacuna de flexão de gênero — ver comentário em review-risk.ts). Ver relatório final para detalhes.", () => {
-  assert.equal(containsRiskKeyword("Os pães vieram mofados"), true); // plural masculino: funciona (prefixo de "mofado")
-  assert.equal(containsRiskKeyword("A borda estava mofada"), false); // feminino: não funciona
-  assert.equal(containsRiskKeyword("As bordas estavam mofadas"), false); // feminino plural: não funciona
+test("containsRiskKeyword: categoria mofo — \"mofad\" (raiz) cobre todas as flexões de gênero/número (mofado/mofada/mofados/mofadas); REGRESSÃO corrigida (antes era terminação fixa \"mofado\" e não cobria o feminino)", () => {
+  assert.equal(containsRiskKeyword("O queijo veio mofado"), true); // masculino singular
+  assert.equal(containsRiskKeyword("Os pães vieram mofados"), true); // masculino plural
+  assert.equal(containsRiskKeyword("A borda estava mofada"), true); // feminino singular
+  assert.equal(containsRiskKeyword("As bordas estavam mofadas"), true); // feminino plural
 });
 
 test("containsRiskKeyword: categoria alergia (raiz sem terminação fixa cobre flexões)", () => {
