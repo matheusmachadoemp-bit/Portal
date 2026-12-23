@@ -69,7 +69,8 @@ export default async function MarketingPage() {
   }
 
   return (
-    <PageContainer title="Marketing" subtitle={`Gestão de Marketing${ctx?.mode === "single" ? " - " + ctx.empresa.name : ""}`}>
+    // O nome da loja ativa não entra mais no subtítulo (fica só no seletor de loja do menu lateral).
+    <PageContainer title="Marketing" subtitle="Gestão de Marketing">
       <DashboardClient
         weekTasks={weekTasks.map(serializeTask) as never}
         allTasks={allTasksForPanel.map(serializeTask) as never}

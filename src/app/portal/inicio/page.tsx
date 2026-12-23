@@ -457,8 +457,6 @@ async function InicioClassico({ userId }: { userId: string | null }) {
   // dia corrente do mês (não contra 100%, que é sempre enganoso logo no
   // começo do mês — ver `percentualEsperadoMes` em `getData`, acima).
   const abaixoDaMeta = d.temLancamentosMes && percentualMeta < d.percentualEsperadoMes;
-  const subtitle =
-    ctx?.mode === "single" ? `Visão geral da ${ctx.empresa.name}` : "Visão geral consolidada — Grupo Nord";
 
   const comparison =
     ctx?.mode === "grupo" && perms.vendas ? await getComparisonRows(ctx.empresas, perms) : null;
@@ -522,7 +520,10 @@ async function InicioClassico({ userId }: { userId: string | null }) {
   const quickActions = allQuickActions.filter((a) => perms[a.requires]);
 
   return (
-    <PageContainer title="Início" subtitle={subtitle}>
+    // Sem subtítulo de propósito: o nome da loja ativa (ou "Grupo Nord") aparece só no seletor de
+    // loja do menu lateral (canto superior esquerdo) — a barra superior fica só com "Início", pra
+    // liberar espaço (pedido do Matheus, tablet).
+    <PageContainer title="Início">
       {perms.vendas && abaixoDaMeta && (
         <div className="nord-card p-4 flex items-center gap-3 border-nord-warning/30 bg-nord-warning/10">
           <AlertTriangle size={18} className="text-nord-warning shrink-0" />

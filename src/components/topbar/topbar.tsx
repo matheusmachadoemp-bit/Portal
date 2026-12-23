@@ -92,7 +92,16 @@ export function Topbar({
           isso 100px de margem — metade do botão + folga). Revalidado com varredura de larguras de
           320 a 1920px, incluindo os breakpoints exatos (640, 768, 1024) e um título/subtítulo
           propositalmente extremo pra forçar este grupo a esticar até o próprio limite máximo —
-          nenhuma sobreposição encontrada (ver relatório da tarefa). */}
+          nenhuma sobreposição encontrada (ver relatório da tarefa).
+
+          Revalidado de novo na tarefa do botão "Atalhos rápidos" azul (ver comentário do grupo da
+          direita, abaixo), em 14 larguras de 360 a 1440px (incluindo 744, 768, 810, 820, 834,
+          1024, 1180, 1194, 1280 e 1366), com atalhos, relógio e busca presentes e a saudação mais
+          comprida da Tela de Início ("Bem-vindo(a) de volta, Administrador"): os valores de X
+          (32px e 100px) continuam os mesmos e não houve sobreposição nem avatar cortado. O nome da
+          loja ativa NÃO aparece mais no título/subtítulo daqui — fica só no seletor de loja do menu
+          lateral (`store-switcher.tsx`); em tablet em pé (abaixo de `lg`) esse menu fica escondido
+          atrás do botão de menu da esquerda. */}
       <div className="flex items-center gap-2 min-w-0 sm:max-w-[calc(50%-32px)] lg:max-w-[calc(50%-100px)]">
         <button
           onClick={() => setMobileMenuOpen(true)}
@@ -117,19 +126,27 @@ export function Topbar({
       </div>
 
       {/* Mesmo `max-w-[calc(50%-Xpx)]` do grupo da esquerda (ver comentário lá pros valores de X
-          por breakpoint), e pela mesma razão: sem ele, a barra de pesquisa (256px fixos, só
-          visível a partir de `md`) ou o sidebar permanente (que passa a ocupar largura a partir
-          de `lg`) conseguiam, bem em cima desses dois breakpoints, empurrar esse grupo pra dentro
-          da metade esquerda do cabeçalho e cobrir o ícone centralizado (confirmado ao vivo:
-          exatamente em 768px e 1024px de largura — as duas larguras mais comuns de iPad — o ícone
-          ficava clicável "por baixo" da barra de pesquisa). A busca virou flexível (`flex-1
-          min-w-0 max-w-64` + input `w-full`) pra poder encolher dentro desse limite em vez de
-          insistir nos 256px fixos e estourar o grupo. */}
-      <div className="flex items-center gap-3 sm:min-w-0 sm:max-w-[calc(50%-32px)] lg:max-w-[calc(50%-100px)]">
+          por breakpoint), e pela mesma razão: sem ele, a barra de pesquisa (256px fixos) ou o
+          sidebar permanente (que passa a ocupar largura a partir de `lg`) conseguiam, bem em cima
+          desses dois breakpoints, empurrar esse grupo pra dentro da metade esquerda do cabeçalho e
+          cobrir o ícone centralizado (confirmado ao vivo: exatamente em 768px e 1024px de largura —
+          as duas larguras mais comuns de iPad — o ícone ficava clicável "por baixo" da barra de
+          pesquisa). A busca é flexível (`flex-1 min-w-0 max-w-64` + input `w-full`) pra poder
+          encolher dentro desse limite em vez de insistir nos 256px fixos e estourar o grupo.
+
+          Calibração do botão "Atalhos rápidos" azul (ver `quick-actions-menu.tsx`), medida ao vivo
+          com atalhos, relógio e busca presentes: o botão ficou maior (44px de altura; com texto
+          ao lado do ícone de `md` a `lg`), então (1) o espaço entre os itens deste grupo é `gap-2`
+          (8px, antes 12px) e (2) a busca só aparece a partir de 1100px de largura
+          (`min-[1100px]`). Abaixo disso ela não tem folga: em 768px o botão com texto + sino +
+          relógio + avatar já ocupam ~313 dos 328px permitidos (sobra 0 pra busca), e de 1024 a
+          1099px ela ficaria com menos de 72px (antes desta tarefa já chegava a 33px em 1024 — só o
+          ícone lupa, sem espaço pra digitar). De 1100px pra cima ela volta com 75px ou mais. */}
+      <div className="flex items-center gap-2 sm:min-w-0 sm:max-w-[calc(50%-32px)] lg:max-w-[calc(50%-100px)]">
         <FeedbackTriggerButton onClick={() => setFeedbackOpen(true)} className="sm:hidden" />
         <QuickActionsMenu actions={quickActions} />
         <NotificationBell />
-        <div className="relative hidden md:flex flex-1 min-w-0 max-w-64">
+        <div className="relative hidden min-[1100px]:flex flex-1 min-w-0 max-w-64">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-nord-gray" />
           <input
             placeholder="Pesquisar no portal..."

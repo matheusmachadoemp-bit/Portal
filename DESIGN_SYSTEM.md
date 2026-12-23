@@ -92,6 +92,15 @@ className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs
   bg-nord-blue hover:bg-nord-blue-light text-white font-medium"
 ```
 
+**Botão de destaque na barra superior — "Atalhos rápidos"**
+(`src/components/topbar/quick-actions-menu.tsx`): azul preenchido
+(`bg-nord-blue hover:bg-nord-blue-light`, ícone/texto brancos), mais forte
+que o "Bugs e Melhorias" do centro da barra (que é azul só no texto).
+Alvo de toque de 44px de altura (`h-11`) abaixo de `xl`, com o texto
+"Atalhos rápidos" ao lado do ícone só de `md` a `lg` (tablet em pé);
+celular e `lg`..`xl` mostram só o ícone (44x44). De `xl` pra cima, cada
+atalho vira um ícone azul de 40x40px com tooltip.
+
 ## Inputs / formulários
 
 ```css
@@ -210,10 +219,16 @@ Barra `h-2 rounded-full bg-nord-border`, preenchimento na cor passada
 ## Página / Topbar (`src/components/page-container.tsx`)
 
 Toda página autenticada usa `PageContainer`, que renderiza a `Topbar`
-(título, subtítulo, nome/cor da empresa ativa) e o conteúdo dentro de
+(título, subtítulo opcional, atalhos rápidos, sino, busca, relógio e menu
+do usuário) e o conteúdo dentro de
 `main.flex-1.p-6.space-y-6.max-w-[1600px].mx-auto` — ou seja,
 **conteúdo centralizado, largura máxima 1600px, espaçamento vertical
 de 24px (`space-y-6`) entre blocos**.
+
+**O nome da loja ativa nunca aparece na `Topbar`** (nem no título, nem no
+subtítulo): ele fica só no seletor de loja do menu lateral (canto superior
+esquerdo, `store-switcher.tsx`). Não passe `ctx.empresa.name` nem "Grupo
+Nord" como `title`/`subtitle` do `PageContainer`.
 
 ## Regra de subcategorias (organização, não visual)
 
