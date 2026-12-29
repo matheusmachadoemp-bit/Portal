@@ -16,6 +16,7 @@ import { perfilInicioForRole, perfilPodeVerPainelGerencial } from "@/lib/inicio"
 import { goalProgressPercent } from "@/lib/goals";
 import { GerencialDashboardClient } from "./gerencial-dashboard-client";
 import { ProducaoRotinaPanel } from "./producao-rotina-panel";
+import { AtalhosRapidosInicio } from "./atalhos-rapidos-inicio";
 
 // ---------------------------------------------------------------------------
 // Saudação fixa (não varia por horário) usada como título da Tela de Início
@@ -41,6 +42,7 @@ async function InicioGerencial({ userName }: { userName: string }) {
   if (!ctx || ctx.mode === "grupo") {
     return (
       <PageContainer title={title} subtitle={SUBTITULO_INICIO}>
+        <AtalhosRapidosInicio />
         <div className="nord-card p-10 flex flex-col items-center text-center gap-4">
           <div className="w-14 h-14 rounded-2xl bg-nord-blue/15 flex items-center justify-center">
             <Store size={26} className="text-nord-blue-light" />
@@ -69,6 +71,7 @@ async function InicioGerencial({ userName }: { userName: string }) {
 
   return (
     <PageContainer title={title} subtitle={SUBTITULO_INICIO}>
+      <AtalhosRapidosInicio />
       <GerencialDashboardClient
         empresaId={ctx.empresa.id}
         empresas={ctx.empresas}
@@ -524,6 +527,10 @@ async function InicioClassico({ userId }: { userId: string | null }) {
     // loja do menu lateral (canto superior esquerdo) — a barra superior fica só com "Início", pra
     // liberar espaço (pedido do Matheus, tablet).
     <PageContainer title="Início">
+      {/* Atalhos rápidos por pessoa (só aparece com pacote marcado na tela Usuários) — primeiro
+          bloco da tela, mesmo componente e mesmo lugar do Início gerencial. */}
+      <AtalhosRapidosInicio />
+
       {perms.vendas && abaixoDaMeta && (
         <div className="nord-card p-4 flex items-center gap-3 border-nord-warning/30 bg-nord-warning/10">
           <AlertTriangle size={18} className="text-nord-warning shrink-0" />

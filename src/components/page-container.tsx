@@ -1,23 +1,8 @@
 import { Topbar } from "@/components/topbar/topbar";
 import { ReactNode } from "react";
 import { getCurrentUserProfile } from "@/lib/user-profile";
-import { hasModulePermission } from "@/lib/authz";
-import { QUICK_ACTION_SETS, type QuickAction } from "@/components/topbar/quick-actions";
+import { resolveQuickActionGroups } from "@/components/topbar/resolve-quick-actions";
 import { BackButton } from "@/components/ui/back-button";
-
-/**
- * Resolve, pro usuário logado, quais "conjuntos de atalhos rápidos" (ver
- * `@/components/topbar/quick-actions`) aparecem na Topbar — mesmo padrão já usado pelo menu
- * lateral (`sidebar.tsx`): a permissão é checada aqui, no Server Component, e o resultado
- * pronto desce via prop pro Topbar (client), nunca um fetch/Context no client pra isso.
- */
-async function resolveQuickActions(userId: string | undefined): Promise<QuickAction[]> {
-  if (!userId) return [];
-  const sets = await Promise.all(
-    QUICK_ACTION_SETS.map(async (set) => ((await hasModulePermission(userId, set.moduleKey, "canView")) ? set.actions : []))
-  );
-  return sets.flat();
-}
 
 export async function PageContainer({
   title,
@@ -33,11 +18,17 @@ export async function PageContainer({
   children: ReactNode;
 }) {
   const user = await getCurrentUserProfile();
-  const quickActions = await resolveQuickActions(user?.id);
+  // Atalhos rápidos da barra superior: a permissão é checada aqui, no Server Component (mesmo
+  // padrão do menu lateral, `sidebar.tsx`), e o resultado pronto desce via prop pro Topbar
+  // (client) — nunca um fetch/Context no client pra isso. Mesmo resolvedor dos blocos da tela de
+  // Início (ver `resolveQuickActionGroups`).
+  const quickActionGroups = user
+    ? await resolveQuickActionGroups({ userId: user.id, role: user.role, atalhosSetores: user.atalhosSetores })
+    : [];
 
   return (
     <>
-      <Topbar title={title} subtitle={subtitle} user={user} quickActions={quickActions} />
+      <Topbar title={title} subtitle={subtitle} user={user} quickActionGroups={quickActionGroups} />
       {/* `id`/`tabIndex={-1}` são o alvo do skip link ("Pular para o
           conteúdo") renderizado em `src/app/portal/layout.tsx`: permitem
           mover o foco pra cá via `href="#main-content"` mesmo este `<main>`

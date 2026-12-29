@@ -5,6 +5,8 @@ import { Plus, Pencil, Trash2, Eye, EyeOff, ChevronDown, ChevronRight, AlertCirc
 import { Section, Badge } from "@/components/ui/stat-card";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { format } from "date-fns";
+import { ATALHO_SETORES } from "@/lib/atalhos-setores";
+import { QUICK_ACTION_PACKAGES } from "@/components/topbar/quick-actions";
 
 type UserDTO = {
   id: string;
@@ -23,6 +25,8 @@ type UserDTO = {
   defaultEmpresaId: string | null;
   permissionProfileId: string | null;
   employeeId: string | null;
+  /** Pacotes de atalhos rápidos marcados para a pessoa (`User.atalhosSetores`, só navegação). */
+  atalhosSetores: string[];
 };
 
 type EmployeeOption = {
@@ -106,6 +110,10 @@ export function UsuariosClient({
   const [permissions, setPermissions] = useState<Record<string, string>>({});
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
   const [empresaIds, setEmpresaIds] = useState<string[]>([]);
+  // Pacotes de atalhos rápidos marcados no formulário (chaves de `ATALHO_SETORES`). É um Set para
+  // o valor enviado ao servidor ser sempre uma lista de chaves DISTINTAS. Só navegação: nunca
+  // libera nem bloqueia o acesso a nenhuma tela.
+  const [atalhosSetores, setAtalhosSetores] = useState<Set<string>>(new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -163,6 +171,15 @@ export function UsuariosClient({
     setEmpresaIds((prev) => (prev.includes(id) ? prev.filter((e) => e !== id) : [...prev, id]));
   }
 
+  function toggleAtalhoSetor(key: string) {
+    setAtalhosSetores((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
   async function refresh() {
     const res = await fetch("/api/usuarios");
     const data = await res.json();
@@ -175,6 +192,7 @@ export function UsuariosClient({
     setPermissions({});
     setExpandedModules({});
     setEmpresaIds([]);
+    setAtalhosSetores(new Set());
     setShowFormPassword(false);
     setFormError(null);
     setShowForm(true);
@@ -205,6 +223,9 @@ export function UsuariosClient({
     });
     setExpandedModules(expanded);
     setEmpresaIds(u.empresaIds);
+    // Abre com o que está GRAVADO para a pessoa (vem de `page.tsx`/`GET /api/usuarios`) — nunca
+    // vazio por omissão, senão salvar outro campo apagaria os atalhos dela.
+    setAtalhosSetores(new Set(u.atalhosSetores));
     setShowFormPassword(false);
     setShowForm(true);
   }
@@ -235,6 +256,8 @@ export function UsuariosClient({
         defaultEmpresaId: form.defaultEmpresaId || empresaIds[0] || null,
         permissions: Object.entries(permissions).map(([moduleKey, level]) => ({ moduleKey, level })),
         empresaIds,
+        // Sempre a lista corrente (inclusive no PATCH) e sem repetição — o servidor valida de novo.
+        atalhosSetores: Array.from(atalhosSetores),
       };
       const res = editing
         ? await fetch(`/api/usuarios/${editing.id}`, {
@@ -457,6 +480,46 @@ export function UsuariosClient({
             )}
           </Field>
         </div>
+
+        <fieldset className="mt-5">
+          <legend className="text-sm text-white font-medium mb-1">Atalhos rápidos</legend>
+          <p className="text-[11px] text-nord-gray mb-2">
+            Marque as áreas que esta pessoa mais usa. Isso só escolhe quais atalhos aparecem na barra superior e
+            na tela de Início — não libera nem bloqueia o acesso a nenhuma tela.
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {ATALHO_SETORES.map((setor) => {
+              const checked = atalhosSetores.has(setor.key);
+              const titleId = `atalho-setor-${setor.key}-titulo`;
+              const descId = `atalho-setor-${setor.key}-descricao`;
+              return (
+                <label
+                  key={setor.key}
+                  className={`flex items-start gap-2 bg-nord-panel border rounded-lg px-3 py-2 cursor-pointer transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-nord-blue-light ${
+                    checked ? "border-nord-blue" : "border-nord-border"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAtalhoSetor(setor.key)}
+                    aria-labelledby={titleId}
+                    aria-describedby={descId}
+                    className="accent-nord-blue mt-0.5 shrink-0"
+                  />
+                  <span className="min-w-0">
+                    <span id={titleId} className="block text-xs text-white font-medium">
+                      {setor.label}
+                    </span>
+                    <span id={descId} className="block text-[11px] text-nord-gray mt-0.5">
+                      {QUICK_ACTION_PACKAGES[setor.key].map((a) => a.label).join(", ")}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
         {form.role !== "ADMINISTRADOR" && form.role !== "GESTOR" && (
           <div className="mt-5">

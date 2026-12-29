@@ -99,7 +99,71 @@ que o "Bugs e Melhorias" do centro da barra (que é azul só no texto).
 Alvo de toque de 44px de altura (`h-11`) abaixo de `xl`, com o texto
 "Atalhos rápidos" ao lado do ícone só de `md` a `lg` (tablet em pé);
 celular e `lg`..`xl` mostram só o ícone (44x44). De `xl` pra cima, cada
-atalho vira um ícone azul de 40x40px com tooltip.
+atalho vira um ícone azul de 40x40px com tooltip — mas **nunca mais de 3
+botões no total**: com mais de 3 atalhos, ficam 2 ícones + um botão
+"Mais" (reticências, 40x40px, mesmo azul, `aria-label="Mais atalhos"`)
+que abre o MESMO painel completo, ancorado nele. O anel de foco
+(`focus-visible`) dos botões azuis é um contorno branco de 2px com
+`outline-offset-2`.
+
+### Atalhos rápidos por pessoa (pacotes) — barra superior e Início
+
+Cada pessoa recebe "pacotes" de atalhos escolhidos na tela **Usuários**
+(`User.atalhosSetores`, lista oficial em `ATALHO_SETORES`,
+`src/lib/atalhos-setores.ts`). O conteúdo de cada pacote fica em
+`src/components/topbar/quick-actions.ts` (`QUICK_ACTION_PACKAGES`); o
+resolvedor único `resolveQuickActionGroups`
+(`src/components/topbar/resolve-quick-actions.ts`, roda no servidor) junta
+as duas coisas e devolve os atalhos **agrupados por pacote**, já filtrados
+por permissão do módulo e, quando a tela de destino exige, por cargo —
+nenhum atalho que levaria a um "acesso negado" chega ao navegador. Lista
+vazia = comportamento de sempre (só o pacote "Produção"). Atalho é **só
+navegação**: nunca autoriza nada.
+
+**Painel da barra superior** (`quick-actions-menu.tsx`): largura 256px,
+`.nord-card` ancorado no botão que o abriu, rolagem interna
+(`overflow-y-auto`) se a tela for baixa. Cabeçalho "ATALHOS RÁPIDOS"
+(`text-[11px] uppercase text-nord-gray`); com **2 ou mais pacotes**, cada
+pacote ganha um subcabeçalho (`text-[11px] font-semibold uppercase
+text-nord-blue-light`) separado por uma linha `border-nord-border`. Cada
+atalho: ícone 16px azul + rótulo (`text-sm text-white`, `truncate` com
+`title`), altura mínima 44px abaixo de `xl` e 40px de `xl` pra cima.
+Fecha com `Esc`, clique fora ou clique num atalho.
+
+**Bloco "Atalhos rápidos" da tela de Início**
+(`src/app/portal/inicio/atalhos-rapidos-inicio.tsx`): primeiro bloco da
+tela, logo abaixo do título, **igual nos dois tipos de Início** (gerencial
+e clássico). Só aparece quando a pessoa tem ao menos um pacote marcado e
+sobrou ao menos um atalho visível — com lista vazia a tela fica como
+sempre foi (sem espaço vazio). É um `Section` ("Atalhos rápidos") com uma
+grade de botões grandes, o cartão inteiro é o link:
+
+- Grade: `grid-cols-2` (celular) → `md:grid-cols-3` → `xl:grid-cols-6`,
+  `gap-3`. Com 2+ pacotes, cada um ganha um subtítulo
+  (`text-xs font-semibold uppercase text-nord-gray`) e a própria grade.
+- Botão: `rounded-xl border border-nord-border bg-nord-panel`, altura
+  mínima 96px (`min-h-24`), ícone grande (caixa `h-11 w-11 rounded-xl
+  bg-nord-blue/15`, ícone 24px `text-nord-blue-light`) + nome
+  (`text-sm font-medium text-white`, até 2 linhas) centralizados.
+- Estados: hover = borda `nord-blue` + fundo `nord-blue/10` + caixa do
+  ícone preenchida de azul; active = fundo `nord-blue/20` e leve
+  encolhida (`motion-safe:active:scale-[0.98]`); foco por teclado =
+  contorno `nord-blue-light` de 2px com `outline-offset-2`.
+- Não sobrepõe nada que já existia no Início (tiles do clássico, "Ação
+  rápida" do gerencial, card de Produção seguem como estavam).
+
+Ao criar um pacote/atalho novo: confira o nome do ícone em
+`node_modules/lucide-react` (o `DynamicIcon` cai num círculo em silêncio
+se o nome não existir), mantenha o rótulo com até ~22 caracteres e copie
+a mesma guarda (módulo e cargo) da `page.tsx` da tela de destino.
+
+**Seção "Atalhos rápidos" no formulário de Usuários**
+(`usuarios-client.tsx`): um `fieldset` com uma caixinha por pacote
+(`accent-nord-blue`, borda `nord-blue` quando marcado, nome do pacote em
+`text-xs text-white` e a lista dos atalhos em `text-[11px]
+text-nord-gray`), com o texto de ajuda: "Marque as áreas que esta pessoa
+mais usa. Isso só escolhe quais atalhos aparecem na barra superior e na
+tela de Início — não libera nem bloqueia o acesso a nenhuma tela."
 
 ## Inputs / formulários
 

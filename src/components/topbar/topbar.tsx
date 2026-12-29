@@ -6,7 +6,7 @@ import { useMobileSidebar } from "@/components/sidebar/mobile-sidebar-context";
 import { NotificationBell } from "@/components/sidebar/notification-bell";
 import { FeedbackModal } from "@/components/feedback/feedback-modal";
 import { QuickActionsMenu } from "./quick-actions-menu";
-import type { QuickAction } from "./quick-actions";
+import type { QuickActionGroup } from "./quick-actions";
 import { UserMenu, type UserProfile } from "./user-menu";
 
 function nowInSaoPaulo() {
@@ -64,14 +64,15 @@ export function Topbar({
   title,
   subtitle,
   user = null,
-  quickActions = [],
+  quickActionGroups = [],
 }: {
   title: string;
   subtitle?: string;
   user?: UserProfile | null;
-  /** Atalhos rápidos do setor do usuário logado (ver `@/components/topbar/quick-actions`) —
-   *  já resolvidos no servidor por `PageContainer`, lista vazia por padrão (nenhum atalho). */
-  quickActions?: QuickAction[];
+  /** Atalhos rápidos da pessoa logada, agrupados por pacote (ver `@/components/topbar/quick-actions`) —
+   *  já resolvidos e filtrados por permissão no servidor por `PageContainer`, lista vazia por
+   *  padrão (nenhum atalho). */
+  quickActionGroups?: QuickActionGroup[];
 }) {
   const { setOpen: setMobileMenuOpen } = useMobileSidebar();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -144,7 +145,7 @@ export function Topbar({
           ícone lupa, sem espaço pra digitar). De 1100px pra cima ela volta com 75px ou mais. */}
       <div className="flex items-center gap-2 sm:min-w-0 sm:max-w-[calc(50%-32px)] lg:max-w-[calc(50%-100px)]">
         <FeedbackTriggerButton onClick={() => setFeedbackOpen(true)} className="sm:hidden" />
-        <QuickActionsMenu actions={quickActions} />
+        <QuickActionsMenu groups={quickActionGroups} />
         <NotificationBell />
         <div className="relative hidden min-[1100px]:flex flex-1 min-w-0 max-w-64">
           <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-nord-gray" />

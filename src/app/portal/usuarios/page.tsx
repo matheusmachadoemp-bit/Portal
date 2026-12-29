@@ -6,6 +6,7 @@ import { hasModulePermission } from "@/lib/authz";
 import { UsuariosClient } from "./usuarios-client";
 import { MODULES } from "@/lib/permissions";
 import { getMenuCategories } from "@/lib/menu-categories";
+import { readAtalhosSetores } from "@/lib/atalhos-setores";
 
 export default async function UsuariosPage() {
   const session = await auth();
@@ -68,6 +69,10 @@ export default async function UsuariosPage() {
     canViewGrupoNord: u.canViewGrupoNord,
     defaultEmpresaId: u.defaultEmpresaId,
     permissionProfileId: u.permissionProfileId,
+    // Pacotes de atalhos rápidos (só navegação, nunca autoriza nada). OBRIGATÓRIO vir aqui: o
+    // formulário de edição abre com este valor e o reenvia ao salvar — se faltasse, abriria com a
+    // lista vazia e, ao salvar qualquer outro campo, apagaria a configuração da pessoa.
+    atalhosSetores: readAtalhosSetores(u.atalhosSetores),
   }));
 
   return (
