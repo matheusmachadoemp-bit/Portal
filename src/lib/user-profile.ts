@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { readAtalhosSetores } from "@/lib/atalhos-setores";
 
 /**
  * Retorna o perfil do usuário logado a partir da sessão (JWT), sem consultar
@@ -9,6 +10,13 @@ import { auth } from "@/auth";
  * vez que o usuário entrar de novo (ou a cada 8h, quando a sessão expira) —
  * uma pequena defasagem aceitável em troca de não bater no banco a cada
  * clique no menu. Não lança erro quando não há sessão: retorna `null`.
+ *
+ * `atalhosSetores`: pacotes de atalhos rápidos da pessoa (`User.atalhosSetores`, só NAVEGAÇÃO —
+ * nunca autoriza nada, ver `@/lib/atalhos-setores`). Diferente de nome/e-mail, vem fresco do
+ * banco em toda requisição: o callback `jwt` de `src/auth.ts` já consulta o usuário a cada
+ * `auth()` (para `active`/`role`/`avatarUrl`) e regrava este campo no token na mesma consulta —
+ * então uma mudança feita na tela de Usuários vale na requisição seguinte, sem sair e entrar.
+ * `[]` quando a pessoa não tem nenhum pacote definido (= comportamento padrão).
  */
 export async function getCurrentUserProfile(): Promise<{
   id: string;
@@ -16,6 +24,7 @@ export async function getCurrentUserProfile(): Promise<{
   email: string;
   avatarUrl: string | null;
   role: string;
+  atalhosSetores: string[];
 } | null> {
   const session = await auth();
   if (!session?.user?.id) return null;
@@ -26,5 +35,6 @@ export async function getCurrentUserProfile(): Promise<{
     email: session.user.email ?? "",
     avatarUrl: session.user.avatarUrl,
     role: session.user.role,
+    atalhosSetores: readAtalhosSetores(session.user.atalhosSetores),
   };
 }

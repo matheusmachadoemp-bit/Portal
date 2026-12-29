@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
 import bcrypt from "bcryptjs";
 import { hasModulePermission, resolveDefaultPermissionProfileId } from "@/lib/authz";
+import { normalizeAtalhosSetores, readAtalhosSetores } from "@/lib/atalhos-setores";
 
 // Papéis OPERACIONAIS — quem de fato tem (ou deveria ter) uma ficha de RH de verdade (cargo,
 // treinamento, pontuação) por trás do login. Usado só na criação (ver bloco de `employeeId`
@@ -64,6 +65,9 @@ export async function GET() {
     canViewGrupoNord: u.canViewGrupoNord,
     defaultEmpresaId: u.defaultEmpresaId,
     permissionProfileId: u.permissionProfileId,
+    // Pacotes de atalhos rápidos da barra superior (só navegação, nunca autoriza nada — ver
+    // `@/lib/atalhos-setores`). Mesmo formato esperado de `src/app/portal/usuarios/page.tsx`.
+    atalhosSetores: readAtalhosSetores(u.atalhosSetores),
   }));
 
   return NextResponse.json({ users: sanitized });
@@ -109,6 +113,20 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
+
+  // Pacotes de atalhos rápidos (opcional): só navegação, nunca autoriza nada (ver
+  // `@/lib/atalhos-setores`). Campo ausente = lista vazia (comportamento padrão do banco);
+  // presente mas inválido = 400 com mensagem em português. Só chega aqui quem já passou por
+  // `ensureAdmin` + `hasModulePermission(usuarios, canCreate)` — nenhum caminho novo de escrita.
+  let atalhosSetores: string[] = [];
+  if (body.atalhosSetores !== undefined) {
+    const normalizedAtalhos = normalizeAtalhosSetores(body.atalhosSetores);
+    if (!normalizedAtalhos.ok) {
+      return NextResponse.json({ error: normalizedAtalhos.error }, { status: 400 });
+    }
+    atalhosSetores = normalizedAtalhos.value;
+  }
+
   const passwordHash = await bcrypt.hash(body.password, 10);
   const empresaIds: string[] = body.empresaIds || [];
 
@@ -170,6 +188,7 @@ export async function POST(req: Request) {
       defaultEmpresaId: body.defaultEmpresaId || empresaIds[0] || null,
       permissionProfileId,
       employeeId,
+      atalhosSetores,
       empresaAccess: { create: empresaIds.map((empresaId) => ({ empresaId })) },
       permissions: { create: permissions.map((p) => ({ moduleKey: p.moduleKey, level: p.level as never })) },
     },

@@ -5,6 +5,7 @@ import { auth } from "@/auth";
 import bcrypt from "bcryptjs";
 import { hasModulePermission, resolveDefaultPermissionProfileId } from "@/lib/authz";
 import { ADMIN_TARGET_FORBIDDEN_MESSAGE, canActOnTargetUser } from "@/lib/usuarios-guard";
+import { normalizeAtalhosSetores } from "@/lib/atalhos-setores";
 
 // Espelha `OPERATIONAL_ROLES` de `src/app/api/usuarios/route.ts` (POST) — qualquer mudança lá
 // precisa ser replicada aqui. Usado só pelo guard de troca de Nível de acesso perto do bloco de
@@ -61,6 +62,22 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (!name) {
       return NextResponse.json({ error: "Informe o nome do usuário." }, { status: 400 });
     }
+  }
+
+  // Pacotes de atalhos rápidos da barra superior (`User.atalhosSetores`): `undefined` (chave
+  // ausente do corpo) = não mexe; presente = precisa passar por `normalizeAtalhosSetores` (lista
+  // de setores válidos, sem duplicata, na ordem oficial; `[]` volta ao comportamento padrão) ou
+  // devolve 400. Só navegação, nunca autoriza nada (ver `@/lib/atalhos-setores`) — por isso, ao
+  // contrário de `role`/`permissionProfileId` logo abaixo, não há bloqueio de "editar o próprio".
+  // Quem chega aqui já passou por `ensureAdmin`, `hasModulePermission(usuarios, canEdit)` e
+  // `guardTargetUser` (um Gestor não altera um Administrador) acima: nenhum caminho novo de escrita.
+  let atalhosSetores: string[] | undefined;
+  if (body.atalhosSetores !== undefined) {
+    const normalizedAtalhos = normalizeAtalhosSetores(body.atalhosSetores);
+    if (!normalizedAtalhos.ok) {
+      return NextResponse.json({ error: normalizedAtalhos.error }, { status: 400 });
+    }
+    atalhosSetores = normalizedAtalhos.value;
   }
 
   // Ninguém pode alterar o próprio nível de acesso (role) nem o próprio perfil de
@@ -203,6 +220,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     defaultEmpresaId: body.defaultEmpresaId !== undefined ? body.defaultEmpresaId || null : undefined,
     permissionProfileId,
     employeeId,
+    atalhosSetores,
   };
   if (body.password) data.passwordHash = await bcrypt.hash(body.password, 10);
 

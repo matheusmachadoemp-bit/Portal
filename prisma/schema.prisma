@@ -69,6 +69,17 @@ model User {
   /// são confiáveis — conferido contra os dados reais do seed antes desta decisão).
   employeeId          String?            @unique
   employee            Employee?          @relation(fields: [employeeId], references: [id])
+  /// "Pacotes de atalhos rápidos" que esta pessoa recebe na barra superior (ex.:
+  /// "financeiro-rh", "producao" — as chaves válidas moram em `ATALHO_SETORES`, em
+  /// `src/lib/atalhos-setores.ts`). Lista vazia (padrão) = comportamento de antes: só o pacote
+  /// "producao", liberado pela permissão do módulo. Lista com itens = a pessoa recebe SÓ esses
+  /// pacotes. Serve SOMENTE para NAVEGAÇÃO (decidir quais atalhos aparecem) e NUNCA autoriza
+  /// nada: quem decide se a pessoa pode abrir/usar uma tela continua sendo `hasModulePermission`
+  /// e o cargo (`Role`) de cada página/rota — um atalho para uma tela sem permissão leva a
+  /// pessoa a uma negação normal, e a ausência do atalho nunca esconde nem libera acesso.
+  /// Só é gravado pela tela de Usuários (`POST`/`PATCH /api/usuarios`), por quem já pode
+  /// criar/editar usuários.
+  atalhosSetores      String[]           @default([])
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 

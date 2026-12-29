@@ -5,6 +5,7 @@ import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
 import { authConfig } from "@/auth.config";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { readAtalhosSetores } from "@/lib/atalhos-setores";
 
 // Proteção contra força bruta no login: contador gravado no próprio usuário
 // (`failedLoginAttempts`/`lockedUntil`), não em memória do processo — em
@@ -145,6 +146,10 @@ const { handlers, signIn, signOut, auth: uncachedAuth } = NextAuth({
           role: user.role,
           avatarUrl: user.avatarUrl,
           isFirstLogin,
+          // Pacotes de atalhos rápidos (só navegação, nunca autoriza nada — ver
+          // `@/lib/atalhos-setores`): vai pro token no login (ver `authConfig.callbacks.jwt`) e é
+          // atualizado a cada requisição pelo callback `jwt` abaixo.
+          atalhosSetores: readAtalhosSetores(user.atalhosSetores),
         };
       },
     }),
@@ -187,7 +192,7 @@ const { handlers, signIn, signOut, auth: uncachedAuth } = NextAuth({
       try {
         const dbUser = await prisma.user.findUnique({
           where: { id: userId },
-          select: { active: true, role: true, avatarUrl: true },
+          select: { active: true, role: true, avatarUrl: true, atalhosSetores: true },
         });
 
         if (!dbUser || !dbUser.active) {
@@ -213,6 +218,12 @@ const { handlers, signIn, signOut, auth: uncachedAuth } = NextAuth({
         // sem precisar tocar em nenhuma dessas rotas.
         token.role = dbUser.role;
         token.avatarUrl = dbUser.avatarUrl;
+        // Pacotes de atalhos rápidos da barra superior, lidos NA MESMA consulta que já existe
+        // acima (só mais uma coluna no `select`, nenhuma consulta extra por página) e regravados
+        // no token a cada requisição — então uma mudança feita na tela de Usuários vale já na
+        // requisição seguinte da pessoa, sem precisar sair e entrar de novo. SÓ navegação: nunca
+        // é lido por nenhuma checagem de acesso (ver `@/lib/atalhos-setores`).
+        token.atalhosSetores = readAtalhosSetores(dbUser.atalhosSetores);
 
         // `lastActivityAt`: reflete a última vez que esta pessoa de fato usou
         // o site (qualquer página carregada enquanto logada), diferente de

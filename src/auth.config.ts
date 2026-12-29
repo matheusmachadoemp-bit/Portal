@@ -36,6 +36,11 @@ export const authConfig = {
         token.role = (user as { role: string }).role;
         token.id = user.id as string;
         token.avatarUrl = (user as { avatarUrl: string | null }).avatarUrl;
+        // Pacotes de atalhos rápidos da barra superior (só navegação, nunca autoriza nada — ver
+        // `src/lib/atalhos-setores.ts`). Aqui só COPIA o que `authorize()` devolveu (nada de
+        // banco/Node neste arquivo, ele roda no middleware/Edge); a revalidação a cada requisição
+        // é feita pelo `jwt` de `src/auth.ts`.
+        token.atalhosSetores = (user as { atalhosSetores?: string[] }).atalhosSetores ?? [];
         // Só populado neste ramo (login de verdade, `user` vem de
         // `authorize()`). No caminho de revalidação (`user` undefined, ver
         // `src/auth.ts`), este campo simplesmente não é tocado — o valor já
@@ -57,6 +62,11 @@ export const authConfig = {
           (token.avatarUrl as string | null) ?? null;
         (session.user as typeof session.user & { isFirstLogin: boolean }).isFirstLogin =
           (token.isFirstLogin as boolean | undefined) ?? false;
+        // Só leitura de claim (Edge-safe). Token emitido antes de o campo existir não tem a
+        // chave: vira lista vazia (= comportamento padrão dos atalhos). Só navegação.
+        session.user.atalhosSetores = Array.isArray(token.atalhosSetores)
+          ? (token.atalhosSetores as string[])
+          : [];
       }
       return session;
     },
